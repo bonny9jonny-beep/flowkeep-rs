@@ -6,9 +6,18 @@ use crate::error::AppError;
 pub type Db = Pool<Sqlite>;
 
 pub async fn connect(url: &str) -> Result<Db> {
+    use std::str::FromStr;
+    use std::time::Duration;
+    use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
+
+    // WAL и ожидание блокировки: два процесса (обычный и бизнес-бот) пишут в один файл.
+    let opts = SqliteConnectOptions::from_str(url)?
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .busy_timeout(Duration::from_secs(10));
     let pool = SqlitePoolOptions::new()
         .max_connections(8)
-        .connect(url)
+        .connect_with(opts)
         .await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
     Ok(pool)

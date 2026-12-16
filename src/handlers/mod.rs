@@ -10,6 +10,17 @@ use crate::{
 };
 
 pub async fn dispatch(tg: &TgClient, state: &AppState, upd: Update) -> Result<()> {
+    let is_business = upd.business_connection.is_some()
+        || upd.business_message.is_some()
+        || upd.edited_business_message.is_some()
+        || upd.deleted_business_messages.is_some();
+    // Бизнес-обновления берёт бизнес-бот, остальные — обычный. Чужое пропускаем.
+    if is_business && !state.role.business() {
+        return Ok(());
+    }
+    if !is_business && !state.role.chat() {
+        return Ok(());
+    }
     if let Some(q) = upd.pre_checkout_query {
         return economy::handle_pre_checkout(tg, q).await;
     }

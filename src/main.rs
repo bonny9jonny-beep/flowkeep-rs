@@ -42,6 +42,7 @@ pub struct AppState {
     pub luck: luck::Cache,
     pub http: reqwest::Client,
     pub webapp_url: Option<String>,
+    pub role: config::Role,
 }
 
 #[tokio::main]
@@ -51,6 +52,7 @@ async fn main() -> Result<()> {
         .init();
 
     let cfg = Config::from_env()?;
+    info!("роль процесса: {:?}", cfg.role);
     let db = db::connect(&cfg.database_url).await?;
 
     let state = Arc::new(AppState {
@@ -63,25 +65,30 @@ async fn main() -> Result<()> {
         antispam: antispam::Runtime::default(),
         luck: luck::Cache::default(),
         webapp_url: cfg.webapp_url.clone(),
+        role: cfg.role,
         http: reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
             .build()?,
     });
     let tg = Arc::new(TgClient::new(cfg.bot_token.clone())?);
 
-    if let Err(e) = menu::register_commands(&tg).await {
-        warn!("не удалось обновить подсказку команд: {e}");
+    if cfg.role.chat() {
+        if let Err(e) = menu::register_commands(&tg).await {
+            warn!("не удалось обновить подсказку команд: {e}");
+        }
     }
 
     // Таймер в нике: раз в минуту обновляет имя бизнес-аккаунтов с включённым таймером.
-    tokio::spawn(handlers::business::run_timers(tg.clone(), state.clone()));
+    if cfg.role.business() {
+        tokio::spawn(handlers::business::run_timers(tg.clone(), state.clone()));
+    }
 
     // API для мини-приложения: кубик, монетка, крестики-нолики на Ириски.
     let api_port: u16 = std::env::var("API_PORT")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(8080);
-    {
+    if cfg.role.chat() {
         let app = state.clone();
         let token = cfg.bot_token.as_str().to_string();
         tokio::spawn(async move {
