@@ -79,7 +79,7 @@ pub async fn handle(tg: &TgClient, state: &AppState, msg: Message) -> Result<()>
         "/app" => menu::send_app(tg, state, chat_id).await?,
         "/start" => {
             tg.send_rich(chat_id, WELCOME, Some(menu::reply_keyboard())).await?;
-            menu::send_main(tg, chat_id).await?;
+            menu::send_commands(tg, chat_id).await?;
         }
 
         "/settings" => {

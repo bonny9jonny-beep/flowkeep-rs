@@ -187,3 +187,109 @@ pub async fn last_messages(
     rows.reverse();
     Ok(rows)
 }
+
+#[allow(clippy::too_many_arguments)]
+pub async fn save_bc_message(
+    db: &Db,
+    bc_id: &str,
+    chat_id: i64,
+    message_id: i32,
+    from_id: Option<i64>,
+    from_name: &str,
+    kind: &str,
+    file_id: Option<&str>,
+    text: &str,
+    created_at: i64,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT OR REPLACE INTO bc_messages
+            (business_connection_id, chat_id, message_id, from_id, from_name, kind, file_id, text, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(bc_id)
+    .bind(chat_id)
+    .bind(message_id)
+    .bind(from_id)
+    .bind(from_name)
+    .bind(kind)
+    .bind(file_id)
+    .bind(text)
+    .bind(created_at)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+pub struct BcMessageRow {
+    pub from_id: Option<i64>,
+    pub from_name: String,
+    pub kind: String,
+    pub file_id: Option<String>,
+    pub text: String,
+}
+
+pub async fn get_bc_message(
+    db: &Db,
+    bc_id: &str,
+    chat_id: i64,
+    message_id: i32,
+) -> Result<Option<BcMessageRow>, AppError> {
+    let row = sqlx::query_as::<_, BcMessageRow>(
+        "SELECT from_id, from_name, kind, file_id, text FROM bc_messages
+         WHERE business_connection_id = ? AND chat_id = ? AND message_id = ?",
+    )
+    .bind(bc_id)
+    .bind(chat_id)
+    .bind(message_id)
+    .fetch_optional(db)
+    .await?;
+    Ok(row)
+}
+
+pub async fn delete_old_bc_messages(db: &Db, before: i64) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM bc_messages WHERE created_at < ?")
+        .bind(before)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn set_chat_mode(
+    db: &Db,
+    bc_id: &str,
+    chat_id: i64,
+    mode: &str,
+    on: bool,
+) -> Result<(), AppError> {
+    if on {
+        sqlx::query(
+            "INSERT OR IGNORE INTO bc_chat_modes (business_connection_id, chat_id, mode) VALUES (?, ?, ?)",
+        )
+        .bind(bc_id)
+        .bind(chat_id)
+        .bind(mode)
+        .execute(db)
+        .await?;
+    } else {
+        sqlx::query("DELETE FROM bc_chat_modes WHERE business_connection_id = ? AND chat_id = ? AND mode = ?")
+            .bind(bc_id)
+            .bind(chat_id)
+            .bind(mode)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
+pub async fn has_chat_mode(db: &Db, bc_id: &str, chat_id: i64, mode: &str) -> Result<bool, AppError> {
+    let row: Option<(i64,)> = sqlx::query_as(
+        "SELECT 1 FROM bc_chat_modes WHERE business_connection_id = ? AND chat_id = ? AND mode = ?",
+    )
+    .bind(bc_id)
+    .bind(chat_id)
+    .bind(mode)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.is_some())
+}

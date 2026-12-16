@@ -39,6 +39,16 @@ pub struct Update {
     pub callback_query: Option<CallbackQuery>,
     #[serde(default)]
     pub pre_checkout_query: Option<PreCheckoutQuery>,
+    #[serde(default)]
+    pub deleted_business_messages: Option<DeletedBusinessMessages>,
+}
+
+/// Удалённые сообщения бизнес-чата: Telegram присылает только номера, без содержимого.
+#[derive(Deserialize, Clone, Debug)]
+pub struct DeletedBusinessMessages {
+    pub business_connection_id: String,
+    pub chat: Chat,
+    pub message_ids: Vec<i32>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -109,6 +119,62 @@ pub struct Message {
     pub dice: Option<DiceInfo>,
     #[serde(default)]
     pub animation: Option<FileRef>,
+    #[serde(default)]
+    pub video: Option<FileRef>,
+    #[serde(default)]
+    pub video_note: Option<FileRef>,
+    #[serde(default)]
+    pub document: Option<FileRef>,
+    #[serde(default)]
+    pub audio: Option<FileRef>,
+}
+
+impl Message {
+    /// Тип и file_id файла, если в сообщении есть медиа.
+    pub fn media(&self) -> Option<(&'static str, String)> {
+        let photo = self
+            .photo
+            .as_ref()
+            .and_then(|p| p.as_array())
+            .and_then(|a| a.last())
+            .and_then(|p| p.get("file_id"))
+            .and_then(|v| v.as_str())
+            .map(String::from);
+        if let Some(f) = photo {
+            return Some(("photo", f));
+        }
+        if let Some(f) = &self.video {
+            return Some(("video", f.file_id.clone()));
+        }
+        if let Some(f) = &self.video_note {
+            return Some(("video_note", f.file_id.clone()));
+        }
+        if let Some(f) = &self.animation {
+            return Some(("animation", f.file_id.clone()));
+        }
+        if let Some(f) = &self.document {
+            return Some(("document", f.file_id.clone()));
+        }
+        if let Some(f) = &self.audio {
+            return Some(("audio", f.file_id.clone()));
+        }
+        let voice = self
+            .voice
+            .as_ref()
+            .and_then(|v| v.get("file_id"))
+            .and_then(|v| v.as_str())
+            .map(String::from);
+        if let Some(f) = voice {
+            return Some(("voice", f));
+        }
+        let sticker = self
+            .sticker
+            .as_ref()
+            .and_then(|v| v.get("file_id"))
+            .and_then(|v| v.as_str())
+            .map(String::from);
+        sticker.map(|f| ("sticker", f))
+    }
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -218,6 +284,7 @@ impl TgClient {
                     "business_connection",
                     "business_message",
                     "edited_business_message",
+                    "deleted_business_messages",
                     "callback_query",
                     "pre_checkout_query"
                 ],
@@ -238,6 +305,13 @@ impl TgClient {
             body["business_connection_id"] = json!(bc);
         }
         let _: Value = self.call("sendMessage", &body).await?;
+        Ok(())
+    }
+
+    /// Список команд для подсказки по «/». scope — тип чатов (личка, группы).
+    pub async fn set_my_commands(&self, commands: &[Value], scope: Value) -> Result<()> {
+        let body = json!({ "commands": commands, "scope": scope });
+        let _: Value = self.call("setMyCommands", &body).await?;
         Ok(())
     }
 
@@ -493,6 +567,72 @@ impl TgClient {
                 &json!({ "chat_id": chat_id, "message_ids": message_ids }),
             )
             .await?;
+        Ok(())
+    }
+
+    /// Удаляет сообщения собеседника в бизнес-чате (от имени бизнес-аккаунта).
+    pub async fn delete_business_messages(&self, business_connection_id: &str, message_ids: &[i32]) -> Result<()> {
+        let _: bool = self
+            .call(
+                "deleteBusinessMessages",
+                &json!({ "business_connection_id": business_connection_id, "message_ids": message_ids }),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Копирует сообщение в бизнес-чат от имени владельца: медиа и текст без пометки «переслано».
+    pub async fn copy_message(
+        &self,
+        chat_id: i64,
+        from_chat_id: i64,
+        message_id: i32,
+        business_connection_id: &str,
+    ) -> Result<()> {
+        let _: Value = self
+            .call(
+                "copyMessage",
+                &json!({
+                    "chat_id": chat_id,
+                    "from_chat_id": from_chat_id,
+                    "message_id": message_id,
+                    "business_connection_id": business_connection_id,
+                }),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Отправляет файл по file_id: фото, видео, голосовое и т.д.
+    pub async fn send_file(
+        &self,
+        chat_id: i64,
+        kind: &str,
+        file_id: &str,
+        caption: &str,
+        business_connection_id: Option<&str>,
+    ) -> Result<()> {
+        let (method, field) = match kind {
+            "photo" => ("sendPhoto", "photo"),
+            "video" => ("sendVideo", "video"),
+            "video_note" => ("sendVideoNote", "video_note"),
+            "voice" => ("sendVoice", "voice"),
+            "animation" => ("sendAnimation", "animation"),
+            "document" => ("sendDocument", "document"),
+            "audio" => ("sendAudio", "audio"),
+            "sticker" => ("sendSticker", "sticker"),
+            other => bail!("неизвестный тип файла: {other}"),
+        };
+        let mut body = json!({ "chat_id": chat_id });
+        body[field] = json!(file_id);
+        // У кружков и стикеров подписи не бывает.
+        if !caption.is_empty() && kind != "video_note" && kind != "sticker" {
+            body["caption"] = json!(caption.chars().take(1024).collect::<String>());
+        }
+        if let Some(bc) = business_connection_id {
+            body["business_connection_id"] = json!(bc);
+        }
+        let _: Value = self.call(method, &body).await?;
         Ok(())
     }
 

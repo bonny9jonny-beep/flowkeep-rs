@@ -35,6 +35,9 @@ pub async fn dispatch(tg: &TgClient, state: &AppState, upd: Update) -> Result<()
     if let Some(conn) = upd.business_connection {
         return business::handle_connection(state, conn).await;
     }
+    if let Some(del) = upd.deleted_business_messages {
+        return business::handle_deleted(tg, state, del).await;
+    }
     if let Some(msg) = upd.business_message {
         return business::handle_message(tg, state, msg).await;
     }

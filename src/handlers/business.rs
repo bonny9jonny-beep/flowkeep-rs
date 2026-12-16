@@ -1,3 +1,5 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use anyhow::Result;
 use tracing::{info, warn};
 
@@ -6,9 +8,14 @@ use crate::{
     error::AppError,
     handlers::private::load_user_key,
     llm::{AI_SYSTEM_PROMPT, SCAM_SYSTEM_PROMPT},
-    telegram::{BusinessConnection, Message, TgClient},
+    telegram::{BusinessConnection, DeletedBusinessMessages, Message, TgClient},
     AppState,
 };
+
+/// Сколько дней хранить входящие сообщения для пересылки удалённых.
+const KEEP_DAYS: i64 = 7;
+const MODE_CLONE: &str = "clone";
+const MODE_MUTE: &str = "mute";
 
 pub async fn handle_connection(state: &AppState, conn: BusinessConnection) -> Result<()> {
     let user_id = conn.user.id;
@@ -40,13 +47,19 @@ pub async fn handle_message(tg: &TgClient, state: &AppState, msg: Message) -> Re
     if msg.from.as_ref().map(|u| u.is_bot).unwrap_or(false) {
         return Ok(());
     }
-    let Some(text) = msg.text.clone() else {
+    let Some((kind, file_id, body)) = content(&msg) else {
         return Ok(());
     };
 
     let sender_id = msg.from.as_ref().map(|u| u.id);
     let is_from_owner = sender_id == Some(conn.user_id);
+    let from_name = msg
+        .from
+        .as_ref()
+        .and_then(|u| u.first_name.clone())
+        .unwrap_or_default();
 
+    // Текст для анализа (.scam, .ai) и полная копия для пересылки удалённых.
     db::save_message(
         &state.db,
         &bc_id,
@@ -54,24 +67,141 @@ pub async fn handle_message(tg: &TgClient, state: &AppState, msg: Message) -> Re
         msg.message_id,
         sender_id,
         is_from_owner,
-        &text,
+        &body,
         msg.date,
     )
     .await?;
+    db::save_bc_message(
+        &state.db,
+        &bc_id,
+        msg.chat.id,
+        msg.message_id,
+        sender_id,
+        &from_name,
+        &kind,
+        file_id.as_deref(),
+        &body,
+        msg.date,
+    )
+    .await?;
+    db::delete_old_bc_messages(&state.db, now_secs() - KEEP_DAYS * 86_400).await?;
 
     if !is_from_owner {
+        return handle_incoming(tg, state, &bc_id, &msg).await;
+    }
+    if kind != "text" {
+        return Ok(());
+    }
+    dispatch_owner_command(tg, state, &msg, &conn, body.trim()).await
+}
+
+/// Сообщение собеседника: мут удаляет его, клон копирует обратно в чат.
+async fn handle_incoming(tg: &TgClient, state: &AppState, bc_id: &str, msg: &Message) -> Result<()> {
+    let chat = msg.chat.id;
+    if db::has_chat_mode(&state.db, bc_id, chat, MODE_MUTE).await? {
+        if let Err(e) = tg.delete_business_messages(bc_id, &[msg.message_id]).await {
+            warn!(error = %e, "мут: не удалось удалить сообщение");
+        }
+        return Ok(());
+    }
+    if db::has_chat_mode(&state.db, bc_id, chat, MODE_CLONE).await? {
+        if let Err(e) = tg.copy_message(chat, chat, msg.message_id, bc_id).await {
+            warn!(error = %e, "клон: не удалось скопировать сообщение");
+        }
+    }
+    Ok(())
+}
+
+/// Команды владельца в бизнес-чате.
+async fn dispatch_owner_command(
+    tg: &TgClient,
+    state: &AppState,
+    msg: &Message,
+    conn: &db::BusinessConnectionRow,
+    text: &str,
+) -> Result<()> {
+    let bc = conn.business_connection_id.as_str();
+    let chat = msg.chat.id;
+    match text {
+        ".clone" => {
+            db::set_chat_mode(&state.db, bc, chat, MODE_CLONE, true).await?;
+            reply(tg, conn, chat, "Клон включён: сообщения собеседника копируются в этот чат.").await
+        }
+        ".unclone" => {
+            db::set_chat_mode(&state.db, bc, chat, MODE_CLONE, false).await?;
+            reply(tg, conn, chat, "Клон выключен.").await
+        }
+        ".mute" => {
+            db::set_chat_mode(&state.db, bc, chat, MODE_MUTE, true).await?;
+            reply(tg, conn, chat, "Мут включён: сообщения собеседника удаляются сразу.").await
+        }
+        ".unmute" => {
+            db::set_chat_mode(&state.db, bc, chat, MODE_MUTE, false).await?;
+            reply(tg, conn, chat, "Мут выключен.").await
+        }
+        _ => {
+            if text.starts_with(".scam") {
+                handle_scam(tg, state, msg, conn).await
+            } else if let Some(expr) = text.strip_prefix(".calc") {
+                handle_calc(tg, conn, msg, expr.trim()).await
+            } else if let Some(query) = text.strip_prefix(".ai ") {
+                handle_ai(tg, state, msg, conn, query.trim()).await
+            } else {
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Удалённые сообщения собеседника приходят владельцу в личку с ботом.
+pub async fn handle_deleted(tg: &TgClient, state: &AppState, del: DeletedBusinessMessages) -> Result<()> {
+    let bc_id = del.business_connection_id.clone();
+    let Some(conn) = db::get_business_connection(&state.db, &bc_id).await? else {
+        return Ok(());
+    };
+    if conn.is_enabled == 0 {
+        return Ok(());
+    }
+    // Удаления, которые сделал мут, не показываем.
+    if db::has_chat_mode(&state.db, &bc_id, del.chat.id, MODE_MUTE).await? {
         return Ok(());
     }
 
-    if text.starts_with(".scam") {
-        handle_scam(tg, state, &msg, &conn).await
-    } else if let Some(expr) = text.strip_prefix(".calc") {
-        handle_calc(tg, &conn, &msg, expr.trim()).await
-    } else if let Some(query) = text.strip_prefix(".ai ") {
-        handle_ai(tg, state, &msg, &conn, query.trim()).await
-    } else {
-        Ok(())
+    for message_id in del.message_ids {
+        // Сообщения, пришедшие до подключения бота, не сохранены и не пересылаются.
+        let Some(row) = db::get_bc_message(&state.db, &bc_id, del.chat.id, message_id).await? else {
+            continue;
+        };
+        // Свои удаления владельца не пересылаем.
+        if row.from_id == Some(conn.user_id) {
+            continue;
+        }
+        let who = if row.from_name.is_empty() {
+            "собеседник".to_string()
+        } else {
+            row.from_name.clone()
+        };
+        let head = format!("🗑 Удалено сообщение\nОт: {who}");
+
+        let result = match row.file_id.as_deref() {
+            Some(fid) if row.kind != "text" => {
+                let caption = if row.text.is_empty() {
+                    head
+                } else {
+                    format!("{head}\n\n{}", row.text)
+                };
+                tg.send_file(conn.owner_chat_id, &row.kind, fid, &caption, None).await
+            }
+            _ => {
+                tg.send_message(conn.owner_chat_id, &format!("{head}\n\n{}", row.text), None)
+                    .await
+            }
+        };
+        if let Err(e) = result {
+            warn!(error = %e, "не удалось переслать удалённое сообщение");
+        }
     }
+    Ok(())
 }
 
 pub async fn handle_edited(state: &AppState, msg: Message) -> Result<()> {
@@ -98,6 +228,22 @@ pub async fn handle_edited(state: &AppState, msg: Message) -> Result<()> {
     )
     .await?;
     Ok(())
+}
+
+/// Тип, file_id и текст (или подпись) входящего сообщения. None — сообщение без содержимого.
+fn content(msg: &Message) -> Option<(String, Option<String>, String)> {
+    if let Some((kind, file_id)) = msg.media() {
+        let caption = msg.caption.clone().unwrap_or_default();
+        return Some((kind.to_string(), Some(file_id), caption));
+    }
+    msg.text.clone().map(|t| ("text".to_string(), None, t))
+}
+
+fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 async fn handle_calc(

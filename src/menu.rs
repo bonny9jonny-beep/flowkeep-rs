@@ -1,6 +1,6 @@
-//! Меню с баннерами. /menu — главное меню. «Список команд» — экран со списком команд
-//! (трекер, команды с точкой, исчезающие медиа). Выбранный пункт подсвечивается синим,
-//! «Назад» красный. Профиль — карточка с кнопками под ней.
+//! Меню с баннерами. /menu — главное меню. «Список команд» — экран с разделами команд:
+//! кнопки разделов в два столбца, выбранный раздел подсвечивается синим, «Назад» красный.
+//! Разделы и их команды берутся из menu_catalog.rs.
 //! Экран с баннером — фото с подписью: кнопки меняют подпись, а переход между баннерами
 //! присылает новое фото и удаляет старое.
 
@@ -13,6 +13,7 @@ use crate::{
     aliases::KEYBOARD_BUTTONS,
     db, economy::{self, BuyOutcome, DailyOutcome, HOUSES},
     luck,
+    menu_catalog::{Section, BOT_COMMANDS, SECTIONS},
     telegram::{CallbackQuery, TgClient},
     AppState,
 };
@@ -23,35 +24,20 @@ const COMMANDS_BANNER: &[u8] = include_bytes!("../assets/banners/commands.png");
 /// Кнопки нижней панели: каждая на своей строке.
 const KEYBOARD_ROW_SIZES: &[usize] = &[1, 1, 1];
 
-/// Команды с точкой из списка команд. Описания пока заглушки — впишите свои.
-const DOT_COMMANDS: &[&str] = &["mute", "spam", "clone", "info", "calc", "online", "type"];
+/// Порог, после которого подпись фото не влезает (лимит Telegram — 1024 символа).
+const CAPTION_SAFE_LEN: usize = 1000;
 
 const MAIN_TEXT: &str = "🏠 <b>Главное меню</b>\nВыберите раздел.";
-const COMMANDS_TEXT: &str = "📋 <b>Список команд</b>\nВыберите команду:";
+const COMMANDS_TEXT: &str = "📋 <b>Список команд</b>\nВыберите раздел:";
 const SHOP_TEXT: &str = "🏘 <b>Дома</b>\nНажмите кнопку, чтобы купить.";
-
-const TRACKER_TEXT: &str = "🔍 <b>Трекер сообщений</b>\n\n\
-<blockquote>Бот автоматически сохраняет и отправляет вам удалённые и изменённые сообщения. \
-Вы можете настроить отслеживание в разделе «Настройки».</blockquote>\n\n\
-<b>Бесплатный тариф:</b>\nДо 50 удалённых и изменённых сообщений в день.";
-
-const MEDIA_TEXT: &str = "👁 <b>Сохранение исчезающих медиа</b>\n\n\
-Чтобы сохранить исчезающее фото, видео, кружок или голосовое сообщение:\n\n\
-• Не открывайте его.\n\
-• Смахните сообщение в сторону и ответьте на него любой фразой.\n\
-• Отправьте ответ.\n\n\
-FlowKeep автоматически сохранит и отправит медиа вам.\n\n\
-⚠️ <b>Важно:</b> после открытия фото, видео, кружка или голосового сообщения сохранить его уже не получится.";
-
+const APP_TEXT: &str = "📱 <b>FlowKeep в приложении</b>\nИгры, инструменты и список команд. Откройте кнопкой ниже.";
 const AUTO_TEXT: &str = "💤 <b>Автоответчик</b>\n\n\
 Включить или выключить: <code>/toggle_autoreply</code>.\n\n\
 С Premium доступен лимит спама до 60 сообщений.";
-
 const AI_TEXT: &str = "🧠 <b>AI-ассистент</b>\n\n\
 Отвечает на сообщения с помощью Gemini.\n\
 Ключ: <code>/set_key &lt;KEY&gt;</code>\n\
 Режимы: <code>/settings</code>";
-
 const SEC_GAMES: &str = "🎮 <b>Игры на двоих</b>\n\
 <code>/ttt</code> — крестики-нолики\n\
 <code>/checkers</code>, <code>/checkers_stop</code> — шашки\n\n\
@@ -94,39 +80,37 @@ fn main_markup() -> Value {
     ]})
 }
 
-/// Список команд, как на скрине. `active` — пункт, который подсвечивается синим
-/// (например "mn:sec:tracker"), пустая строка — ничего. `back_to` — куда ведёт красная кнопка.
+/// Список команд: кнопки разделов в два столбца. `active` — подсвеченный раздел
+/// (например "mn:sec:eco"), пустая строка — ничего. `back_to` — куда ведёт красная кнопка.
 fn commands_markup(active: &str, back_to: &str) -> Value {
-    let item = |label: &str, data: &str| {
-        let mut b = btn(label, data);
-        if data == active {
-            b["style"] = json!("primary");
-        }
-        b
-    };
+    let mut rows: Vec<Vec<Value>> = SECTIONS
+        .chunks(2)
+        .map(|pair| {
+            pair.iter()
+                .map(|s| {
+                    let data = format!("mn:sec:{}", s.key);
+                    let mut b = btn(&format!("{} {}", s.icon, s.short), &data);
+                    if data == active {
+                        b["style"] = json!("primary");
+                    }
+                    b
+                })
+                .collect()
+        })
+        .collect();
     let mut back_btn = btn("⬅️ Назад", back_to);
     back_btn["style"] = json!("danger");
-
-    json!({ "inline_keyboard": [
-        [item("трекер сообщений", "mn:sec:tracker")],
-        [
-            item(".mute", "mn:cmd:mute"),
-            item(".spam", "mn:cmd:spam"),
-            item(".clone", "mn:cmd:clone"),
-            item(".info", "mn:cmd:info"),
-        ],
-        [
-            item(".calc", "mn:cmd:calc"),
-            item(".online", "mn:cmd:online"),
-            item(".type", "mn:cmd:type"),
-        ],
-        [item("исчезающие медиа", "mn:sec:media")],
-        [back_btn],
-    ]})
+    rows.push(vec![back_btn]);
+    json!({ "inline_keyboard": rows })
 }
 
-fn planned_card(title: &str, items: &str) -> String {
-    format!("{title}\n\n{items}\n\n<b>Статус:</b> в плане. Эта функция ещё не подключена к FlowKeep.")
+/// Текст раздела: заголовок и все его команды с описаниями.
+fn section_text(s: &Section) -> String {
+    let mut out = format!("{} <b>{}</b>\n", s.icon, esc(s.title));
+    for (cmd, desc) in s.items {
+        out.push_str(&format!("\n<code>{}</code> — {}", esc(cmd), esc(desc)));
+    }
+    out
 }
 
 fn profile_markup() -> Value {
@@ -137,6 +121,10 @@ fn profile_markup() -> Value {
         [btn("🧠 AI-ассистент", "mn:prof:ai")],
         [btn("🎁 Пригласить друга", "mn:prof:invite")],
     ]})
+}
+
+fn planned_card(title: &str, items: &str) -> String {
+    format!("{title}\n\n{items}\n\n<b>Статус:</b> в плане. Эта функция ещё не подключена к FlowKeep.")
 }
 
 fn shop_rows() -> Vec<Vec<Value>> {
@@ -169,7 +157,7 @@ pub async fn send_main(tg: &TgClient, chat_id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Список команд: фото с баннером и списком.
+/// Список команд: фото с баннером и разделами. Также открывается при /start.
 pub async fn send_commands(tg: &TgClient, chat_id: i64) -> Result<()> {
     tg.send_photo(chat_id, COMMANDS_BANNER, COMMANDS_TEXT, Some(commands_markup("", "mn:home")))
         .await?;
@@ -192,7 +180,7 @@ async fn profile_text(state: &AppState, user_id: i64, name: &str) -> Result<Stri
     ))
 }
 
-/// Карточка профиля: имя, ID, текущий план.
+/// Карточка профиля.
 pub async fn send_profile(
     tg: &TgClient,
     state: &AppState,
@@ -205,7 +193,18 @@ pub async fn send_profile(
     Ok(())
 }
 
-const APP_TEXT: &str = "📱 <b>FlowKeep в приложении</b>\nИгры, инструменты и список команд. Откройте кнопкой ниже.";
+/// Регистрирует команды в Telegram, чтобы по «/» в личке и группах появлялась подсказка.
+/// Нажатие на команду вставляет её в поле ввода.
+pub async fn register_commands(tg: &TgClient) -> Result<()> {
+    let commands: Vec<Value> = BOT_COMMANDS
+        .iter()
+        .map(|(name, desc)| json!({ "command": name, "description": desc }))
+        .collect();
+    for scope in [json!({ "type": "all_private_chats" }), json!({ "type": "all_group_chats" })] {
+        tg.set_my_commands(&commands, scope).await?;
+    }
+    Ok(())
+}
 
 /// /app: кнопка, которая открывает Mini App внутри Telegram.
 pub async fn send_app(tg: &TgClient, state: &AppState, chat_id: i64) -> Result<()> {
@@ -244,6 +243,16 @@ async fn show(tg: &TgClient, chat: i64, mid: i32, on_photo: bool, text: &str, ma
     } else {
         tg.edit_rich(chat, mid, text, Some(markup)).await
     }
+}
+
+/// Как show, но если текст не влезает в подпись фото, шлёт текстовое сообщение вместо фото.
+async fn show_long(tg: &TgClient, chat: i64, mid: i32, on_photo: bool, text: &str, markup: Value) -> Result<()> {
+    if on_photo && text.chars().count() > CAPTION_SAFE_LEN {
+        tg.send_rich(chat, text, Some(markup)).await?;
+        let _ = tg.delete_message(chat, mid).await;
+        return Ok(());
+    }
+    show(tg, chat, mid, on_photo, text, markup).await
 }
 
 /// Переход на другой баннер: новое фото вместо старого сообщения.
@@ -287,24 +296,18 @@ pub async fn handle_callback(tg: &TgClient, state: &AppState, cq: CallbackQuery)
         return show(tg, chat, mid, on_photo, &text, section(shop_rows())).await;
     }
 
-    // Команда с точкой из списка: карточка с подсветкой её кнопки.
-    if let Some(name) = action.strip_prefix("cmd:") {
-        if let Some(cmd) = DOT_COMMANDS.iter().find(|c| **c == name) {
-            let text = format!("<b>.{cmd}</b>\n\nОписание команды пока не добавлено.");
-            let markup = commands_markup(&format!("mn:cmd:{cmd}"), "mn:help");
-            return show(tg, chat, mid, on_photo, &text, markup).await;
+    // Раздел списка команд: все команды раздела, подсвечен выбранный.
+    if let Some(key) = action.strip_prefix("sec:") {
+        if let Some(s) = SECTIONS.iter().find(|s| s.key == key) {
+            let markup = commands_markup(&format!("mn:sec:{}", s.key), "mn:help");
+            return show_long(tg, chat, mid, on_photo, &section_text(s), markup).await;
         }
     }
 
     match action.as_str() {
         "home" => banner_screen(tg, chat, mid, MENU_BANNER, MAIN_TEXT, main_markup()).await,
-        "help" => banner_screen(tg, chat, mid, COMMANDS_BANNER, COMMANDS_TEXT, commands_markup("", "mn:home")).await,
-
-        "sec:tracker" => {
-            show(tg, chat, mid, on_photo, TRACKER_TEXT, commands_markup("mn:sec:tracker", "mn:help")).await
-        }
-        "sec:media" => {
-            show(tg, chat, mid, on_photo, MEDIA_TEXT, commands_markup("mn:sec:media", "mn:help")).await
+        "help" => {
+            banner_screen(tg, chat, mid, COMMANDS_BANNER, COMMANDS_TEXT, commands_markup("", "mn:home")).await
         }
 
         "prof:home" => {

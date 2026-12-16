@@ -13,6 +13,7 @@ mod handlers;
 mod info;
 mod luck;
 mod menu;
+mod menu_catalog;
 mod moderation;
 mod stats;
 mod llm;
@@ -66,6 +67,10 @@ async fn main() -> Result<()> {
             .build()?,
     });
     let tg = Arc::new(TgClient::new(cfg.bot_token.clone())?);
+
+    if let Err(e) = menu::register_commands(&tg).await {
+        warn!("не удалось обновить подсказку команд: {e}");
+    }
 
     info!("бот запущен, жду обновления");
 
