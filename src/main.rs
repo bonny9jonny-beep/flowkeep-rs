@@ -19,6 +19,7 @@ mod stats;
 mod llm;
 mod telegram;
 mod access;
+mod api;
 mod ranks;
 mod ttt;
 
@@ -70,6 +71,21 @@ async fn main() -> Result<()> {
 
     if let Err(e) = menu::register_commands(&tg).await {
         warn!("не удалось обновить подсказку команд: {e}");
+    }
+
+    // API для мини-приложения: кубик, монетка, крестики-нолики на Ириски.
+    let api_port: u16 = std::env::var("API_PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8080);
+    {
+        let app = state.clone();
+        let token = cfg.bot_token.as_str().to_string();
+        tokio::spawn(async move {
+            if let Err(e) = api::serve(app, token, api_port).await {
+                warn!(error = %e, "API не запустился");
+            }
+        });
     }
 
     info!("бот запущен, жду обновления");

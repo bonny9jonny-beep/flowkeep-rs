@@ -79,7 +79,7 @@ fn minimax(b: &mut [u8; 9], turn: u8, depth: i32) -> i32 {
     best
 }
 
-fn bot_move(b: &[u8; 9]) -> Option<usize> {
+pub fn bot_move(b: &[u8; 9]) -> Option<usize> {
     let mut tmp = *b;
     let mut best = None;
     let mut best_score = i32::MIN;

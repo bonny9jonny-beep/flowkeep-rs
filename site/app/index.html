@@ -78,10 +78,10 @@ nav.tabs .ico { display: block; font-size: 20px; }
   <section class="tab active" id="tab-games">
     <div class="card">
       <div class="row" style="justify-content:space-between">
-        <div><div class="hint">Демо-монеты приложения</div><div class="big" id="coins">100</div></div>
+        <div><div class="hint" id="balLabel">Демо-монеты приложения</div><div class="big" id="coins">100</div></div>
         <div style="text-align:right"><div class="hint">Игр / побед</div><div id="record">0 / 0</div></div>
       </div>
-      <p class="hint" style="margin:8px 0 0">Эти монеты живут только в приложении и не связаны с Ирисками бота.</p>
+      <p class="hint" id="demoNote" style="margin:8px 0 0">Эти монеты живут только в приложении и не связаны с Ирисками бота.</p>
     </div>
 
     <div class="card">
@@ -113,6 +113,7 @@ nav.tabs .ico { display: block; font-size: 20px; }
     <div class="card">
       <h2>Крестики-нолики с ботом</h2>
       <div class="ttt-status" id="tttStatus">Вы — X. Ваш ход.</div>
+      <div class="row" style="margin-bottom:8px"><input type="number" id="betTtt" min="1" value="10" placeholder="Ставка"></div>
       <div class="grid g3" id="board"></div>
       <div class="row" style="margin-top:10px;justify-content:center">
         <button class="ghost" id="btnTtt">Новая партия</button>
@@ -202,6 +203,11 @@ nav.tabs .ico { display: block; font-size: 20px; }
 const $ = (s) => document.querySelector(s);
 const TG = (window.Telegram && window.Telegram.WebApp) || null;
 
+// Адрес API бота, например 'https://your-domain.example.com' (без слэша в конце).
+// Пока пусто — приложение работает в демо-режиме.
+const API_BASE = '';
+let SERVER = false;
+
 /* ---------- Telegram: тема, хаптика, пользователь ---------- */
 function applyTheme() {
   const p = (TG && TG.themeParams) || {};
@@ -274,6 +280,7 @@ function readBet(id) {
 
 /* ---------- Монетка ---------- */
 $('#btnCoin').addEventListener('click', () => {
+  if (SERVER) return serverCoin();
   const bet = readBet('#betCoin'); if (!bet) return;
   const pick = document.querySelector('input[name=side]:checked').value;
   const res = Math.random() < 0.5 ? 'orel' : 'reshka';
@@ -305,6 +312,7 @@ document.querySelectorAll('#diceChoice button').forEach((b) => b.addEventListene
 }));
 markDice();
 $('#btnDice').addEventListener('click', () => {
+  if (SERVER) return serverDice();
   const bet = readBet('#betDice'); if (!bet) return;
   const face = $('#diceFace'); const n = 1 + Math.floor(Math.random() * 6);
   $('#btnDice').disabled = true;
@@ -366,6 +374,7 @@ function finish(w) {
   st.games++; save();
 }
 function move(i) {
+  if (SERVER) return serverMove(i);
   if (ttOver || board[i]) return;
   board[i] = 'X';
   let w = winnerOf(board);
@@ -377,6 +386,7 @@ function move(i) {
   else $('#tttStatus').textContent = 'Ваш ход.';
 }
 function newTtt() {
+  if (SERVER) return serverNewTtt();
   board = Array(9).fill(''); ttOver = false;
   $('#tttStatus').textContent = 'Вы — X. Ваш ход.';
   renderBoard();
@@ -497,7 +507,113 @@ $('#btnReset').addEventListener('click', () => {
   else if (ok) doReset();
 });
 
+
+/* ---------- Серверный режим: общий баланс с ботом ---------- */
+
+async function api(path, body) {
+  const res = await fetch(API_BASE + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'tma ' + TG.initData },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('ошибка ' + res.status));
+  return data;
+}
+function setIris(v) {
+  st.coins = v;
+  $('#balLabel').textContent = 'Ириски (баланс бота)';
+  renderStats();
+}
+async function initServer() {
+  if (!API_BASE || !TG || !TG.initData) return;
+  try {
+    const me = await api('/api/me');
+    SERVER = true;
+    setIris(me.iris);
+    $('#demoNote').classList.add('hidden');
+    toast('Подключено к боту');
+  } catch (e) {
+    toast('Сервер недоступен, демо-режим');
+  }
+}
+async function serverCoin() {
+  const bet = Math.floor(Number($('#betCoin').value));
+  if (!bet || bet < 1) return toast('Введите ставку от 1');
+  const side = document.querySelector('input[name=side]:checked').value;
+  const coin = $('#coin');
+  coin.classList.remove('flip'); void coin.offsetWidth; coin.classList.add('flip');
+  $('#btnCoin').disabled = true;
+  try {
+    const r = await api('/api/coin', { bet, side });
+    setTimeout(() => {
+      coin.textContent = r.result === 'orel' ? 'О' : 'Р';
+      $('#outCoin').innerHTML = `Выпало: ${r.result === 'orel' ? 'орёл' : 'решка'} — ` +
+        (r.won ? `<span class="good">+${r.delta}</span>` : `<span class="bad">${r.delta}</span>`);
+      setIris(r.iris);
+      haptic(r.won ? 'success' : 'error');
+      $('#btnCoin').disabled = false;
+    }, 600);
+  } catch (e) {
+    toast(e.message);
+    $('#btnCoin').disabled = false;
+  }
+}
+async function serverDice() {
+  const bet = Math.floor(Number($('#betDice').value));
+  if (!bet || bet < 1) return toast('Введите ставку от 1');
+  const face = $('#diceFace');
+  $('#btnDice').disabled = true;
+  const timer = setInterval(() => { face.textContent = '🎲 ' + (1 + Math.floor(Math.random() * 6)); }, 70);
+  try {
+    const r = await api('/api/dice', { bet, kind: 'number', number: diceChoice.n });
+    setTimeout(() => {
+      clearInterval(timer);
+      face.textContent = '🎲 ' + r.roll;
+      $('#outDice').innerHTML = `Выпало ${r.roll}. ` +
+        (r.won ? `<span class="good">+${r.delta}</span>` : `<span class="bad">${r.delta}</span>`);
+      setIris(r.iris);
+      haptic(r.won ? 'success' : 'error');
+      $('#btnDice').disabled = false;
+    }, 600);
+  } catch (e) {
+    clearInterval(timer);
+    toast(e.message);
+    $('#btnDice').disabled = false;
+  }
+}
+async function serverNewTtt() {
+  const bet = Math.floor(Number($('#betTtt').value));
+  if (!bet || bet < 1) return toast('Введите ставку от 1');
+  try {
+    const r = await api('/api/ttt/start', { bet });
+    setIris(r.iris);
+    tttApply(r.board, r.status, 0);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+async function serverMove(i) {
+  try {
+    const r = await api('/api/ttt/move', { cell: i });
+    setIris(r.iris);
+    tttApply(r.board, r.status, r.delta);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+function tttApply(serverBoard, status, delta) {
+  board = serverBoard.map((v) => (v === 1 ? 'X' : v === 2 ? 'O' : ''));
+  ttOver = status !== 'playing';
+  renderBoard();
+  if (status === 'playing') $('#tttStatus').textContent = 'Ваш ход.';
+  else if (status === 'win') $('#tttStatus').innerHTML = `<span class="good">Вы победили! +${delta}</span>`;
+  else if (status === 'lose') $('#tttStatus').innerHTML = `<span class="bad">Бот победил. ${delta}</span>`;
+  else $('#tttStatus').textContent = 'Ничья. Ставка возвращена.';
+}
+
 renderStats();
+initServer();
 </script>
 </body>
 </html>

@@ -31,9 +31,9 @@ const COIN_WAIT: Duration = Duration::from_millis(3_600);
 
 const MIN_BET: i64 = 1;
 const MAX_BET: i64 = 100_000;
-const COIN_MULT: i64 = 2;
-const DICE_NUMBER_MULT: i64 = 5;
-const DICE_PARITY_MULT: i64 = 2;
+pub const COIN_MULT: i64 = 2;
+pub const DICE_NUMBER_MULT: i64 = 5;
+pub const DICE_PARITY_MULT: i64 = 2;
 
 const DICE_HINT: &str = "🎲 <b>Ставка на кубик</b>\n\
 <code>/dice 50 4</code> — на число от 1 до 6, выплата x5\n\
