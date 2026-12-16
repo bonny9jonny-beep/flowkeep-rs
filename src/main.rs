@@ -73,6 +73,9 @@ async fn main() -> Result<()> {
         warn!("не удалось обновить подсказку команд: {e}");
     }
 
+    // Таймер в нике: раз в минуту обновляет имя бизнес-аккаунтов с включённым таймером.
+    tokio::spawn(handlers::business::run_timers(tg.clone(), state.clone()));
+
     // API для мини-приложения: кубик, монетка, крестики-нолики на Ириски.
     let api_port: u16 = std::env::var("API_PORT")
         .ok()

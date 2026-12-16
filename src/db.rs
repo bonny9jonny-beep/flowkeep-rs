@@ -293,3 +293,32 @@ pub async fn has_chat_mode(db: &Db, bc_id: &str, chat_id: i64, mode: &str) -> Re
     .await?;
     Ok(row.is_some())
 }
+
+pub async fn timer_on(db: &Db, bc_id: &str, base: &str) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO bc_timers (business_connection_id, base_name, enabled) VALUES (?, ?, 1)
+         ON CONFLICT(business_connection_id) DO UPDATE SET base_name = excluded.base_name, enabled = 1",
+    )
+    .bind(bc_id)
+    .bind(base)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn timer_off(db: &Db, bc_id: &str) -> Result<(), AppError> {
+    sqlx::query("UPDATE bc_timers SET enabled = 0 WHERE business_connection_id = ?")
+        .bind(bc_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn active_timers(db: &Db) -> Result<Vec<(String, String)>, AppError> {
+    let rows = sqlx::query_as::<_, (String, String)>(
+        "SELECT business_connection_id, base_name FROM bc_timers WHERE enabled = 1",
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows)
+}

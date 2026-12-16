@@ -1,4 +1,6 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{sync::Arc, time::{Duration, SystemTime, UNIX_EPOCH}};
+
+use serde_json::Value;
 
 use anyhow::Result;
 use tracing::{info, warn};
@@ -146,6 +148,14 @@ async fn dispatch_owner_command(
                 handle_calc(tg, conn, msg, expr.trim()).await
             } else if let Some(query) = text.strip_prefix(".ai ") {
                 handle_ai(tg, state, msg, conn, query.trim()).await
+            } else if let Some(query) = text.strip_prefix(".meme ") {
+                handle_meme(tg, state, msg, conn, query.trim()).await
+            } else if text == ".troll" {
+                handle_troll(tg, state, msg, conn).await
+            } else if let Some(arg) = text.strip_prefix(".timer ") {
+                handle_timer(tg, state, msg, conn, arg.trim()).await
+            } else if let Some((open, close, body)) = format_command(text) {
+                handle_format(tg, msg, conn, open, close, body).await
             } else {
                 Ok(())
             }
@@ -353,4 +363,173 @@ fn render_transcript(rows: &[db::HistoryRow]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+const TROLL_SYSTEM_PROMPT: &str = "Ты помогаешь владельцу аккаунта ответить на колкость собеседника. \
+Пиши по-русски, одна-две короткие фразы, остроумно и спокойно. Без мата, угроз и унижения \
+по признакам (национальность, внешность, пол). Не оскорбляй первым. Верни только текст ответа.";
+
+/// Команды оформления: .code, .bold, .italic, .strike, .under, .spoiler.
+fn format_command(text: &str) -> Option<(&'static str, &'static str, &str)> {
+    let rest = text.strip_prefix('.')?;
+    let (cmd, body) = rest.split_once(' ').unwrap_or((rest, ""));
+    let (open, close) = match cmd {
+        "code" => ("<code>", "</code>"),
+        "bold" => ("<b>", "</b>"),
+        "italic" => ("<i>", "</i>"),
+        "strike" => ("<s>", "</s>"),
+        "under" => ("<u>", "</u>"),
+        "spoiler" => ("<tg-spoiler>", "</tg-spoiler>"),
+        _ => return None,
+    };
+    Some((open, close, body.trim()))
+}
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+/// Отправляет текст с оформлением от бизнес-аккаунта и убирает исходную команду.
+async fn handle_format(
+    tg: &TgClient,
+    msg: &Message,
+    conn: &db::BusinessConnectionRow,
+    open: &str,
+    close: &str,
+    body: &str,
+) -> Result<()> {
+    if body.is_empty() {
+        return reply(tg, conn, msg.chat.id, "Формат: .code текст (или .bold, .italic, .strike, .under, .spoiler)").await;
+    }
+    let html = format!("{open}{}{close}", html_escape(body));
+    tg.send_html_business(msg.chat.id, &html, &conn.business_connection_id).await?;
+    if let Err(e) = tg.delete_business_messages(&conn.business_connection_id, &[msg.message_id]).await {
+        warn!(error = %e, "не удалось убрать исходную команду оформления");
+    }
+    Ok(())
+}
+
+/// .meme <запрос>: присылает GIF, найденный в Tenor. Нужен TENOR_KEY в .env.
+async fn handle_meme(
+    tg: &TgClient,
+    state: &AppState,
+    msg: &Message,
+    conn: &db::BusinessConnectionRow,
+    query: &str,
+) -> Result<()> {
+    let chat = msg.chat.id;
+    let Some(key) = std::env::var("TENOR_KEY").ok().filter(|k| !k.is_empty()) else {
+        return reply(tg, conn, chat, "Для .meme нужен ключ Tenor: добавьте TENOR_KEY в .env").await;
+    };
+    if query.is_empty() {
+        return reply(tg, conn, chat, "Формат: .meme <запрос>").await;
+    }
+    let res: Value = state
+        .http
+        .get("https://tenor.googleapis.com/v2/search")
+        .query(&[("q", query), ("key", key.as_str()), ("limit", "1"), ("media_filter", "gif")])
+        .send()
+        .await?
+        .json()
+        .await?;
+    let Some(url) = res["results"][0]["media_formats"]["gif"]["url"].as_str() else {
+        return reply(tg, conn, chat, "Ничего не нашёл по этому запросу.").await;
+    };
+    tg.send_file(chat, "animation", url, "", Some(&conn.business_connection_id)).await?;
+    let _ = tg.delete_business_messages(&conn.business_connection_id, &[msg.message_id]).await;
+    Ok(())
+}
+
+/// .troll: предлагает остроумный ответ на последнюю колкость собеседника.
+async fn handle_troll(
+    tg: &TgClient,
+    state: &AppState,
+    msg: &Message,
+    conn: &db::BusinessConnectionRow,
+) -> Result<()> {
+    let key = match load_user_key(state, conn.user_id).await {
+        Ok(k) => k,
+        Err(AppError::MissingApiKey) => {
+            return reply(tg, conn, msg.chat.id, "Ключ Gemini не задан. Добавьте его в личке с ботом командой /set_key.").await;
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let history = db::last_messages(
+        &state.db,
+        &conn.business_connection_id,
+        msg.chat.id,
+        state.history_limit,
+    )
+    .await?;
+    let last = history
+        .iter()
+        .rev()
+        .find(|r| r.is_from_owner == 0)
+        .map(|r| r.text.clone())
+        .unwrap_or_default();
+    if last.is_empty() {
+        return reply(tg, conn, msg.chat.id, "Нет сообщения собеседника, на которое можно ответить.").await;
+    }
+    let prompt = format!(
+        "Последнее сообщение собеседника: «{last}»\n\nПереписка:\n<<<\n{}\n>>>",
+        render_transcript(&history)
+    );
+    let answer = match state.llm.generate(&key, Some(TROLL_SYSTEM_PROMPT), &prompt).await {
+        Ok(v) => v,
+        Err(e) => format!("Не получилось придумать ответ: {e}"),
+    };
+    reply(tg, conn, msg.chat.id, &answer).await
+}
+
+/// .timer on <имя> / .timer off: время в имени бизнес-аккаунта.
+async fn handle_timer(
+    tg: &TgClient,
+    state: &AppState,
+    msg: &Message,
+    conn: &db::BusinessConnectionRow,
+    arg: &str,
+) -> Result<()> {
+    let bc = conn.business_connection_id.as_str();
+    if arg == "off" {
+        db::timer_off(&state.db, bc).await?;
+        return reply(tg, conn, msg.chat.id, "Таймер в имени выключен.").await;
+    }
+    let Some(name) = arg.strip_prefix("on") else {
+        return reply(tg, conn, msg.chat.id, "Формат: .timer on Имя (или .timer off)").await;
+    };
+    let name: String = name.trim().chars().take(50).collect();
+    if name.is_empty() {
+        return reply(tg, conn, msg.chat.id, "Формат: .timer on Имя").await;
+    }
+    db::timer_on(&state.db, bc, &name).await?;
+    reply(tg, conn, msg.chat.id, "Таймер в имени включён: время обновляется каждую минуту.").await
+}
+
+/// Фоновый цикл: раз в минуту обновляет имя бизнес-аккаунтов с включённым таймером.
+pub async fn run_timers(tg: Arc<TgClient>, state: Arc<AppState>) {
+    loop {
+        // Ждём начала следующей минуты, чтобы время в имени совпадало с часами.
+        let secs = 60 - (now_secs() % 60);
+        tokio::time::sleep(Duration::from_secs(secs.max(1) as u64)).await;
+
+        let tz: chrono_tz::Tz = std::env::var("TIMEZONE")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(chrono_tz::Europe::Moscow);
+        let stamp = chrono::Utc::now().with_timezone(&tz).format("%H:%M").to_string();
+
+        let rows = match db::active_timers(&state.db).await {
+            Ok(r) => r,
+            Err(e) => {
+                warn!(error = %e, "таймер: не удалось прочитать список");
+                continue;
+            }
+        };
+        for (bc, base) in rows {
+            let name: String = format!("{base} {stamp}").chars().take(64).collect();
+            if let Err(e) = tg.set_business_name(&bc, &name).await {
+                warn!(error = %e, "таймер: не удалось сменить имя");
+            }
+        }
+    }
 }

@@ -570,6 +570,33 @@ impl TgClient {
         Ok(())
     }
 
+    /// Отправляет HTML-текст от имени бизнес-аккаунта (для .code, .bold и т.д.).
+    pub async fn send_html_business(&self, chat_id: i64, html: &str, business_connection_id: &str) -> Result<()> {
+        let _: Value = self
+            .call(
+                "sendMessage",
+                &json!({
+                    "chat_id": chat_id,
+                    "text": html,
+                    "parse_mode": "HTML",
+                    "business_connection_id": business_connection_id,
+                }),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Меняет имя бизнес-аккаунта (для таймера в нике).
+    pub async fn set_business_name(&self, business_connection_id: &str, first_name: &str) -> Result<()> {
+        let _: bool = self
+            .call(
+                "setBusinessAccountName",
+                &json!({ "business_connection_id": business_connection_id, "first_name": first_name }),
+            )
+            .await?;
+        Ok(())
+    }
+
     /// Удаляет сообщения собеседника в бизнес-чате (от имени бизнес-аккаунта).
     pub async fn delete_business_messages(&self, business_connection_id: &str, message_ids: &[i32]) -> Result<()> {
         let _: bool = self
