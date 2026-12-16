@@ -1,0 +1,16 @@
+Error: не открыть .env.chat
+
+Caused by:
+    Error parsing line: 'nano .env.business    # BOT_TOKEN бизнес-бота# Обычный бот: группы, личка, мини-приложение.', error at line index: 5
+Error: не открыть .env.chat
+
+Caused by:
+    Error parsing line: 'nano .env.business    # BOT_TOKEN бизнес-бота# Обычный бот: группы, личка, мини-приложение.', error at line index: 5
+[2m2026-12-16T16:00:12.882568Z[0m [32m INFO[0m [2mflowkeep_rs[0m[2m:[0m роль процесса: Chat
+[2m2026-12-16T16:00:13.528557Z[0m [32m INFO[0m [2mflowkeep_rs[0m[2m:[0m бот запущен, жду обновления
+[2m2026-12-16T16:00:13.529034Z[0m [32m INFO[0m [2mflowkeep_rs::api[0m[2m:[0m API мини-приложения: http://127.0.0.1:8080
+[2m2026-12-16T16:00:15.805234Z[0m [32m INFO[0m [2mflowkeep_rs[0m[2m:[0m остановка по Ctrl+C
+[2m2026-12-16T16:00:16.987152Z[0m [32m INFO[0m [2mflowkeep_rs[0m[2m:[0m роль процесса: Chat
+[2m2026-12-16T16:00:17.848018Z[0m [32m INFO[0m [2mflowkeep_rs[0m[2m:[0m бот запущен, жду обновления
+[2m2026-12-16T16:00:17.848762Z[0m [32m INFO[0m [2mflowkeep_rs::api[0m[2m:[0m API мини-приложения: http://127.0.0.1:8080
+[2m2026-12-16T16:01:05.725719Z[0m [33m WARN[0m [2mflowkeep_rs[0m[2m:[0m обработка обновления завершилась ошибкой [3merror[0m[2m=[0meditMessageCaption: Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message
