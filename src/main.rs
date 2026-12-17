@@ -22,12 +22,14 @@ mod access;
 mod api;
 mod play;
 mod votes;
+mod console;
 mod warns;
 mod content;
 mod social;
 mod relations;
 mod casino;
 mod extra_econ;
+mod economy_more;
 mod ranks;
 mod ttt;
 
@@ -83,6 +85,7 @@ async fn main() -> Result<()> {
 
     // Таймер в нике: раз в минуту обновляет имя бизнес-аккаунтов с включённым таймером.
     tokio::spawn(handlers::business::run_timers(tg.clone(), state.clone()));
+    tokio::spawn(console::run(state.clone()));
 
     // API для мини-приложения: кубик, монетка, крестики-нолики на Шоколадки.
     let api_port: u16 = std::env::var("API_PORT")

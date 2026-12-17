@@ -409,7 +409,7 @@ async fn handle_format(
     Ok(())
 }
 
-/// .meme <запрос>: присылает GIF, найденный в Tenor. Нужен TENOR_KEY в .env.
+/// .meme <запрос>: присылает GIF из Giphy. Нужен GIPHY_KEY в .env.
 async fn handle_meme(
     tg: &TgClient,
     state: &AppState,
@@ -418,24 +418,30 @@ async fn handle_meme(
     query: &str,
 ) -> Result<()> {
     let chat = msg.chat.id;
-    let Some(key) = std::env::var("TENOR_KEY").ok().filter(|k| !k.is_empty()) else {
-        return reply(tg, conn, chat, "Для .meme нужен ключ Tenor: добавьте TENOR_KEY в .env").await;
+    let Some(key) = std::env::var("GIPHY_KEY").ok().filter(|k| !k.is_empty()) else {
+        return reply(tg, conn, chat, "Для .meme нужен ключ Giphy: добавьте GIPHY_KEY в .env").await;
     };
     if query.is_empty() {
         return reply(tg, conn, chat, "Формат: .meme <запрос>").await;
     }
     let res: Value = state
         .http
-        .get("https://tenor.googleapis.com/v2/search")
-        .query(&[("q", query), ("key", key.as_str()), ("limit", "1"), ("media_filter", "gif")])
+        .get("https://api.giphy.com/v1/gifs/search")
+        .query(&[("api_key", key.as_str()), ("q", query), ("limit", "1"), ("rating", "g")])
         .send()
         .await?
         .json()
         .await?;
-    let Some(url) = res["results"][0]["media_formats"]["gif"]["url"].as_str() else {
+    let Some(url) = res["data"][0]["images"]["original"]["url"].as_str() else {
         return reply(tg, conn, chat, "Ничего не нашёл по этому запросу.").await;
     };
-    tg.send_file(chat, "animation", url, "", Some(&conn.business_connection_id)).await?;
+    // Подпись над GIF: название из Giphy (что за мем), иначе сам запрос.
+    let what = res["data"][0]["title"]
+        .as_str()
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or(query);
+    let caption = format!("🎞 {what}");
+    tg.send_file(chat, "animation", url, &caption, Some(&conn.business_connection_id)).await?;
     let _ = tg.delete_business_messages(&conn.business_connection_id, &[msg.message_id]).await;
     Ok(())
 }

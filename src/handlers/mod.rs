@@ -10,6 +10,27 @@ use crate::{
 };
 
 pub async fn dispatch(tg: &TgClient, state: &AppState, upd: Update) -> Result<()> {
+    if let Some(m) = upd.message.as_ref() {
+        if m.chat.kind == "group" || m.chat.kind == "supergroup" {
+            sqlx::query(
+                "INSERT INTO known_chats (chat_id, title) VALUES (?, ?)
+                 ON CONFLICT(chat_id) DO UPDATE SET title = excluded.title",
+            )
+            .bind(m.chat.id)
+            .bind(m.chat.title.clone().unwrap_or_default())
+            .execute(&state.db)
+            .await?;
+        }
+        let who = m.from.as_ref().and_then(|u| u.first_name.clone()).unwrap_or_else(|| "?".to_string());
+        let place = m.chat.title.clone().unwrap_or_else(|| "личка".to_string());
+        let text = m.text.clone().or_else(|| m.caption.clone()).unwrap_or_else(|| "[медиа]".to_string());
+        println!("💬 [{place}] {who}: {text}");
+    }
+    if let Some(m) = upd.business_message.as_ref() {
+        let who = m.from.as_ref().and_then(|u| u.first_name.clone()).unwrap_or_else(|| "?".to_string());
+        let text = m.text.clone().or_else(|| m.caption.clone()).unwrap_or_else(|| "[медиа]".to_string());
+        println!("💼 бизнес [{}] {who}: {text}", m.chat.id);
+    }
     if let Some(q) = upd.pre_checkout_query {
         return economy::handle_pre_checkout(tg, q).await;
     }
@@ -45,6 +66,7 @@ pub async fn dispatch(tg: &TgClient, state: &AppState, upd: Update) -> Result<()
         return business::handle_connection(state, conn).await;
     }
     if let Some(cm) = upd.chat_member {
+        crate::economy_more::check_global_ban(tg, state, &cm).await?;
         crate::content::on_join(tg, state, &cm).await?;
         return crate::warns::track_member(state, cm).await;
     }

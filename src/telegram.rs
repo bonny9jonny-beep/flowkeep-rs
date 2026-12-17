@@ -101,6 +101,8 @@ pub struct Chat {
     pub id: i64,
     #[serde(rename = "type")]
     pub kind: String,
+    #[serde(default)]
+    pub title: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -634,6 +636,12 @@ impl TgClient {
         }
         let _: bool = self.call("unpinChatMessage", &body).await?;
         Ok(())
+    }
+
+    /// Статус пользователя в канале или группе: member, left, administrator и т.д.
+    pub async fn get_chat_member_status(&self, chat: &str, user_id: i64) -> Result<String> {
+        let v: Value = self.call("getChatMember", &json!({ "chat_id": chat, "user_id": user_id })).await?;
+        Ok(v["status"].as_str().unwrap_or("").to_string())
     }
 
     /// Удаляет сообщения собеседника в бизнес-чате (от имени бизнес-аккаунта).

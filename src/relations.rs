@@ -68,9 +68,15 @@ pub async fn handle_command(
 
     // «.отн обнять» — действие партнёру.
     if let Some((_, verb)) = social::ACTIONS.iter().find(|(name, _)| *name == args.to_lowercase()) {
-        let Some(pid) = partner_of(&state.db, from.id).await? else {
-            tg.send_message(chat, "У вас нет отношений. Предложите ответом на сообщение: /rel", None).await?;
-            return Ok(true);
+        let pid = match partner_of(&state.db, from.id).await? {
+            Some(p) => p,
+            None => match crate::economy::spouse_of(&state.db, from.id).await? {
+                Some(s) => s,
+                None => {
+                    tg.send_message(chat, "У вас нет отношений. Предложите ответом на сообщение: /rel", None).await?;
+                    return Ok(true);
+                }
+            },
         };
         tg.send_rich(chat, &format!("{} {verb} {}", esc(&name_of(from)), mention(pid, "партнёра")), None)
             .await?;
