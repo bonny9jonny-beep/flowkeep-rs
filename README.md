@@ -121,24 +121,3 @@ python3 tools/site.py --public --port 8000
 
 Бесплатный адрес `trycloudflare.com` меняется при каждом перезапуске туннеля. Для постоянного адреса нужен свой домен или именованный туннель Cloudflare.
 
-## Два бота на одном телефоне
-
-Один проект, два процесса: обычный бот (`ROLE=chat`, чаты и мини-приложение) и бизнес-бот (`ROLE=business`, бизнес-сообщения, удаления, таймер в нике). Оба пишут в одну базу, поэтому баланс и ключи Gemini общие.
-
-1. Создай два бота в @BotFather. Для бизнес-бота включи режим Business: Bot Settings → Business Mode, и подключи его в Telegram: Settings → Business → Chatbots.
-2. Скопируй шаблоны и впиши токены:
-   ```bash
-   cp .env.chat.example .env.chat
-   cp .env.business.example .env.business
-   nano .env.chat      # BOT_TOKEN обычного бота
-   nano .env.business  # BOT_TOKEN бизнес-бота
-   ```
-   `MASTER_ENCRYPTION_KEY` в обоих файлах должен совпадать.
-3. Собери и запусти:
-   ```bash
-   cargo build --release
-   ./start.sh
-   ```
-4. Остановить: `./stop.sh`. Логи: `logs/chat.log` и `logs/business.log`.
-
-Чтобы Termux не усыплял процессы, включи `termux-wake-lock`. Бот работает только пока включён телефон и Termux не закрыт.

@@ -1,7 +1,33 @@
 //! Содержимое группы: закрепление, правила, приветствие новичкам, заметки.
 //! Читать может любой участник, менять — только модераторы группы.
 
+use std::{
+    collections::HashMap,
+    sync::{Mutex, OnceLock},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
 use anyhow::Result;
+
+/// Сколько вступлений за минуту считаем рейдом.
+const RAID_JOINS: usize = 8;
+
+/// Запоминает вступление и возвращает true, когда за минуту набралось RAID_JOINS.
+fn raid_check(chat: i64) -> bool {
+    static JOINS: OnceLock<Mutex<HashMap<i64, Vec<i64>>>> = OnceLock::new();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let mut map = JOINS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let list = map.entry(chat).or_default();
+    list.retain(|t| now - t < 60);
+    list.push(now);
+    list.len() == RAID_JOINS
+}
 
 use crate::{
     db::Db,
@@ -163,6 +189,14 @@ pub async fn on_join(tg: &TgClient, state: &AppState, cm: &ChatMemberUpdated) ->
     });
     if was_in {
         return Ok(());
+    }
+    if raid_check(cm.chat.id) {
+        tg.send_message(
+            cm.chat.id,
+            "⚠️ За минуту вступило много участников: возможен рейд. Модераторы, проверьте новичков.",
+            None,
+        )
+        .await?;
     }
     let Some(template) = get_text(&state.db, cm.chat.id, "welcome").await? else {
         return Ok(());

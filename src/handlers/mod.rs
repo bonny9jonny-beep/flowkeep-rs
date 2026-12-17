@@ -10,23 +10,6 @@ use crate::{
 };
 
 pub async fn dispatch(tg: &TgClient, state: &AppState, upd: Update) -> Result<()> {
-    let is_business = upd.business_connection.is_some()
-        || upd.business_message.is_some()
-        || upd.edited_business_message.is_some()
-        || upd.deleted_business_messages.is_some();
-    // Бизнес-обновления берёт бизнес-бот, остальные — обычный. Чужое пропускаем.
-    if is_business && !state.role.business() {
-        return Ok(());
-    }
-    if !is_business && !state.role.chat() {
-        // Бизнес-бот в личке: объясняем, что он умеет и как подключить.
-        if let Some(msg) = upd.message {
-            if msg.chat.kind == "private" {
-                return business::send_help(tg, msg.chat.id).await;
-            }
-        }
-        return Ok(());
-    }
     if let Some(q) = upd.pre_checkout_query {
         return economy::handle_pre_checkout(tg, q).await;
     }
@@ -43,6 +26,9 @@ pub async fn dispatch(tg: &TgClient, state: &AppState, upd: Update) -> Result<()
         }
         if data.starts_with("wd:") {
             return economy::handle_wedding_callback(tg, state, cq).await;
+        }
+        if data.starts_with("du:") || data.starts_with("gw:") {
+            return crate::extra_econ::handle_callback(tg, state, cq).await;
         }
         if data.starts_with("rel:") {
             return crate::relations::handle_callback(tg, state, cq).await;
