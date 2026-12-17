@@ -14,3 +14,16 @@ Caused by:
 [2m2026-12-16T16:00:17.848018Z[0m [32m INFO[0m [2mflowkeep_rs[0m[2m:[0m бот запущен, жду обновления
 [2m2026-12-16T16:00:17.848762Z[0m [32m INFO[0m [2mflowkeep_rs::api[0m[2m:[0m API мини-приложения: http://127.0.0.1:8080
 [2m2026-12-16T16:01:05.725719Z[0m [33m WARN[0m [2mflowkeep_rs[0m[2m:[0m обработка обновления завершилась ошибкой [3merror[0m[2m=[0meditMessageCaption: Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message
+[2m2026-12-16T16:07:41.795694Z[0m [32m INFO[0m [2mflowkeep_rs[0m[2m:[0m роль процесса: Chat
+[2m2026-12-16T16:07:42.561234Z[0m [32m INFO[0m [2mflowkeep_rs[0m[2m:[0m бот запущен, жду обновления
+[2m2026-12-16T16:07:42.562271Z[0m [32m INFO[0m [2mflowkeep_rs::api[0m[2m:[0m API мини-приложения: http://127.0.0.1:8080
+[2m2026-12-16T16:08:04.298230Z[0m [33m WARN[0m [2mflowkeep_rs[0m[2m:[0m getUpdates не удался, повтор через 3 с [3merror[0m[2m=[0mgetUpdates: Conflict: terminated by other getUpdates request; make sure that only one bot instance is running
+[2m2026-12-16T16:08:10.866579Z[0m [33m WARN[0m [2mflowkeep_rs[0m[2m:[0m getUpdates не удался, повтор через 3 с [3merror[0m[2m=[0mgetUpdates: Conflict: terminated by other getUpdates request; make sure that only one bot instance is running
+[2m2026-12-16T16:08:17.363562Z[0m [33m WARN[0m [2mflowkeep_rs[0m[2m:[0m getUpdates не удался, повтор через 3 с [3merror[0m[2m=[0mgetUpdates: Conflict: terminated by other getUpdates request; make sure that only one bot instance is running
+[2m2026-12-16T16:08:23.977013Z[0m [33m WARN[0m [2mflowkeep_rs[0m[2m:[0m getUpdates не удался, повтор через 3 с [3merror[0m[2m=[0mgetUpdates: Conflict: terminated by other getUpdates request; make sure that only one bot instance is running
+[2m2026-12-16T16:08:48.256572Z[0m [32m INFO[0m [2mflowkeep_rs[0m[2m:[0m роль процесса: Chat
+[2m2026-12-16T16:08:48.845136Z[0m [32m INFO[0m [2mflowkeep_rs[0m[2m:[0m бот запущен, жду обновления
+[2m2026-12-16T16:08:48.845598Z[0m [32m INFO[0m [2mflowkeep_rs::api[0m[2m:[0m API мини-приложения: http://127.0.0.1:8080
+[2m2026-12-16T16:14:56.095299Z[0m [32m INFO[0m [2mflowkeep_rs[0m[2m:[0m роль процесса: Chat
+[2m2026-12-16T16:14:56.654932Z[0m [32m INFO[0m [2mflowkeep_rs[0m[2m:[0m бот запущен, жду обновления
+[2m2026-12-16T16:14:56.656489Z[0m [32m INFO[0m [2mflowkeep_rs::api[0m[2m:[0m API мини-приложения: http://127.0.0.1:8080

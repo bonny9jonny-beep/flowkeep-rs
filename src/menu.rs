@@ -74,7 +74,7 @@ fn main_markup() -> Value {
     json!({ "inline_keyboard": [
         [btn("💰 Баланс", "mn:bal"), btn("🎁 Бонус", "mn:daily")],
         [btn("🏘 Дома", "mn:shop"), btn("💍 Свадьба", "mn:wed")],
-        [btn("⭐ Ириски за Stars", "mn:stars"), btn("👑 Премиум", "mn:prem")],
+        [btn("⭐ Шоколадки за Stars", "mn:stars"), btn("👑 Премиум", "mn:prem")],
         [btn("🎮 Игры", "mn:games"), btn("🎲 Развлечения", "mn:fun")],
         [btn("📋 Список команд", "mn:help")],
     ]})
@@ -130,7 +130,7 @@ fn planned_card(title: &str, items: &str) -> String {
 fn shop_rows() -> Vec<Vec<Value>> {
     HOUSES
         .iter()
-        .map(|h| vec![btn(&format!("{} — {} 🍬", h.name, h.price), &format!("mn:buy:{}", h.code))])
+        .map(|h| vec![btn(&format!("{} — {} 🍫", h.name, h.price), &format!("mn:buy:{}", h.code))])
         .collect()
 }
 
@@ -288,7 +288,7 @@ pub async fn handle_callback(tg: &TgClient, state: &AppState, cq: CallbackQuery)
             Some(house) => match economy::buy_house(&state.db, user, house).await? {
                 BuyOutcome::Bought(name) => format!("Куплен {}.", esc(&name)),
                 BuyOutcome::AlreadyOwned => format!("У вас уже есть {}.", esc(house.name)),
-                BuyOutcome::NotEnough => format!("Не хватает Ирисок: нужно {} 🍬", house.price),
+                BuyOutcome::NotEnough => format!("Не хватает Шоколадок: нужно {} 🍫", house.price),
             },
             None => "Такого дома нет.".to_string(),
         };
@@ -327,14 +327,14 @@ pub async fn handle_callback(tg: &TgClient, state: &AppState, cq: CallbackQuery)
 
         "bal" => {
             let b = economy::balance(&state.db, user).await?;
-            let text = format!("💰 <b>Баланс</b>\nВаш баланс: {b} 🍬");
+            let text = format!("💰 <b>Баланс</b>\nВаш баланс: {b} 🍫");
             show(tg, chat, mid, on_photo, &text, section(vec![])).await
         }
 
         "daily" => {
             let text = match economy::claim_daily(&state.db, user, now()).await? {
                 DailyOutcome::Claimed { reward, balance } => {
-                    format!("🎁 <b>Бонус получен</b>\n+{reward} 🍬\nБаланс: {balance} 🍬")
+                    format!("🎁 <b>Бонус получен</b>\n+{reward} 🍫\nБаланс: {balance} 🍫")
                 }
                 DailyOutcome::Wait { secs_left } => {
                     format!("⏳ Бонус уже получен. Следующий будет примерно через {} ч.", secs_left / 3600 + 1)
@@ -350,7 +350,7 @@ pub async fn handle_callback(tg: &TgClient, state: &AppState, cq: CallbackQuery)
                 "💞 <b>Вы в браке</b>\n<code>/spouse</code> — супруг\n<code>/divorce</code> — развод".to_string()
             } else {
                 format!(
-                    "💍 <b>Свадьба</b>\nЧтобы сделать предложение, ответьте в группе командой <code>/marry</code> на сообщение человека.\nСтоимость: {} 🍬",
+                    "💍 <b>Свадьба</b>\nЧтобы сделать предложение, ответьте в группе командой <code>/marry</code> на сообщение человека.\nСтоимость: {} 🍫",
                     economy::WEDDING_COST
                 )
             };
@@ -359,7 +359,7 @@ pub async fn handle_callback(tg: &TgClient, state: &AppState, cq: CallbackQuery)
 
         "stars" => {
             economy::send_star_invoices(tg, chat).await?;
-            tg.send_message(chat, "⭐ Выберите пакет Ирисок в счетах выше.", None).await?;
+            tg.send_message(chat, "⭐ Выберите пакет Шоколадок в счетах выше.", None).await?;
             Ok(())
         }
 

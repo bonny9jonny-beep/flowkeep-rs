@@ -1,4 +1,4 @@
-//! Экономика: Ириски 🍬, ежедневный бонус, переводы, дома и покупка Ирисок за Telegram Stars.
+//! Экономика: Шоколадки 🍫, ежедневный бонус, переводы, дома и покупка Шоколадок за Telegram Stars.
 //! Все изменения баланса идут в одной транзакции вместе с записью в журнал.
 
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -28,7 +28,7 @@ pub const HOUSES: &[House] = &[
     House { code: "villa", name: "🏰 Вилла", price: 50_000 },
 ];
 
-/// Пакет Ирисок за Stars. Stars — целое число, валюта XTR.
+/// Пакет Шоколадок за Stars. Stars — целое число, валюта XTR.
 pub struct StarPack {
     pub stars: i64,
     pub iris: i64,
@@ -180,7 +180,7 @@ pub async fn claim_daily(db: &db::Db, user: i64, now: i64) -> Result<DailyOutcom
     })
 }
 
-/// Перевод. false — у отправителя не хватает Ирисок.
+/// Перевод. false — у отправителя не хватает Шоколадок.
 pub async fn transfer(db: &db::Db, from: i64, to: i64, amount: i64) -> Result<bool> {
     let now = now_secs();
     let mut tx = db.begin().await?;
@@ -311,13 +311,13 @@ pub async fn handle_command(
     match command {
         "/balance" => {
             let b = balance(&state.db, user).await?;
-            tg.send_message(chat_id, &format!("Ваш баланс: {b} 🍬"), None).await?;
+            tg.send_message(chat_id, &format!("Ваш баланс: {b} 🍫"), None).await?;
         }
 
         "/daily" => {
             let text = match claim_daily(&state.db, user, now_secs()).await? {
                 DailyOutcome::Claimed { reward, balance } => {
-                    format!("Бонус получен: +{reward} 🍬\nБаланс: {balance} 🍬")
+                    format!("Бонус получен: +{reward} 🍫\nБаланс: {balance} 🍫")
                 }
                 DailyOutcome::Wait { secs_left } => {
                     format!("Бонус уже получен. Следующий будет доступен через {}.", human_duration(secs_left))
@@ -343,20 +343,20 @@ pub async fn handle_command(
             } else {
                 db::ensure_user(&state.db, to).await?;
                 let text = if transfer(&state.db, user, to, amount).await? {
-                    format!("Переведено {amount} 🍬")
+                    format!("Переведено {amount} 🍫")
                 } else {
-                    "Недостаточно Ирисок для перевода.".to_string()
+                    "Недостаточно Шоколадок для перевода.".to_string()
                 };
                 tg.send_message(chat_id, &text, None).await?;
             }
         }
 
         "/shop" => {
-            let mut out = String::from("<b>Дома</b>\nПокупка за Ириски.\n\n");
+            let mut out = String::from("<b>Дома</b>\nПокупка за Шоколадки.\n\n");
             for h in HOUSES {
-                out.push_str(&format!("• {} — {} 🍬, <code>/buy {}</code>\n", h.name, h.price, h.code));
+                out.push_str(&format!("• {} — {} 🍫, <code>/buy {}</code>\n", h.name, h.price, h.code));
             }
-            out.push_str("\nИриски за Telegram Stars можно купить в личке: <code>/stars</code>");
+            out.push_str("\nШоколадки за Telegram Stars можно купить в личке: <code>/stars</code>");
             tg.send_rich(chat_id, out.trim_end(), None).await?;
         }
 
@@ -375,7 +375,7 @@ pub async fn handle_command(
             let text = match buy_house(&state.db, user, house).await? {
                 BuyOutcome::Bought(name) => format!("Теперь у вас есть {name}."),
                 BuyOutcome::AlreadyOwned => format!("У вас уже есть {}.", house.name),
-                BuyOutcome::NotEnough => format!("Не хватает Ирисок: нужно {} 🍬", house.price),
+                BuyOutcome::NotEnough => format!("Не хватает Шоколадок: нужно {} 🍫", house.price),
             };
             tg.send_message(chat_id, &text, None).await?;
         }
@@ -393,14 +393,14 @@ pub async fn handle_command(
 
         "/stars" => {
             if msg.chat.kind != "private" {
-                tg.send_message(chat_id, "Покупка Ирисок доступна в личке с ботом.", None).await?;
+                tg.send_message(chat_id, "Покупка Шоколадок доступна в личке с ботом.", None).await?;
                 return Ok(true);
             }
             for pack in STAR_PACKS {
                 tg.send_stars_invoice(
                     chat_id,
-                    &format!("{} 🍬 Ирисок", pack.iris),
-                    &format!("Пополнение баланса: {} Ирисок за {} ⭐", pack.iris, pack.stars),
+                    &format!("{} 🍫 Шоколадок", pack.iris),
+                    &format!("Пополнение баланса: {} Шоколадок за {} ⭐", pack.iris, pack.stars),
                     &format!("stars:{}", pack.stars),
                     pack.stars,
                 )
@@ -444,11 +444,11 @@ pub async fn handle_command(
                 return Ok(true);
             }
             if balance(&state.db, user).await? < WEDDING_COST {
-                tg.send_message(chat_id, &format!("Не хватает Ирисок: свадьба стоит {WEDDING_COST} 🍬"), None).await?;
+                tg.send_message(chat_id, &format!("Не хватает Шоколадок: свадьба стоит {WEDDING_COST} 🍫"), None).await?;
                 return Ok(true);
             }
             let text = format!(
-                "💍 {} делает предложение {}.\nСвадьба стоит {WEDDING_COST} 🍬, платит предложивший.",
+                "💍 {} делает предложение {}.\nСвадьба стоит {WEDDING_COST} 🍫, платит предложивший.",
                 mention(user, from.first_name.as_deref()),
                 mention(target.id, target.first_name.as_deref())
             );
@@ -495,7 +495,7 @@ pub async fn handle_pre_checkout(tg: &TgClient, q: PreCheckoutQuery) -> Result<(
     tg.answer_pre_checkout(&q.id, ok).await
 }
 
-/// Оплата прошла: зачисляем Ириски по нашей таблице пакетов, а не по данным из payload.
+/// Оплата прошла: зачисляем Шоколадки по нашей таблице пакетов, а не по данным из payload.
 pub async fn handle_successful_payment(tg: &TgClient, state: &AppState, msg: Message) -> Result<()> {
     let (Some(from), Some(payment)) = (msg.from.as_ref(), msg.successful_payment.as_ref()) else {
         return Ok(());
@@ -522,7 +522,7 @@ pub async fn handle_successful_payment(tg: &TgClient, state: &AppState, msg: Mes
     };
     db::ensure_user(&state.db, from.id).await?;
     if record_star_payment(&state.db, from.id, &payment.telegram_payment_charge_id, pack).await? {
-        tg.send_message(chat_id, &format!("Спасибо! Зачислено {} 🍬", pack.iris), None)
+        tg.send_message(chat_id, &format!("Спасибо! Зачислено {} 🍫", pack.iris), None)
             .await?;
     }
     Ok(())
@@ -635,11 +635,11 @@ pub async fn handle_wedding_callback(tg: &TgClient, state: &AppState, cq: Callba
                     .await
             }
             MarryOutcome::NotEnough => {
-                tg.answer_callback(&cq.id, "У предложившего не хватает Ирисок").await?;
+                tg.answer_callback(&cq.id, "У предложившего не хватает Шоколадок").await?;
                 tg.edit_rich(
                     chat_id,
                     message_id,
-                    &format!("Свадьба не состоялась: не хватает Ирисок ({WEDDING_COST} 🍬)."),
+                    &format!("Свадьба не состоялась: не хватает Шоколадок ({WEDDING_COST} 🍫)."),
                     None,
                 )
                 .await
@@ -712,13 +712,13 @@ pub async fn send_premium_invoice(tg: &TgClient, chat_id: i64) -> Result<()> {
     .await
 }
 
-/// Счета на все пакеты Ирисок (для /stars и меню).
+/// Счета на все пакеты Шоколадок (для /stars и меню).
 pub async fn send_star_invoices(tg: &TgClient, chat_id: i64) -> Result<()> {
     for pack in STAR_PACKS {
         tg.send_stars_invoice(
             chat_id,
-            &format!("{} 🍬 Ирисок", pack.iris),
-            &format!("Пополнение баланса: {} Ирисок за {} ⭐", pack.iris, pack.stars),
+            &format!("{} 🍫 Шоколадок", pack.iris),
+            &format!("Пополнение баланса: {} Шоколадок за {} ⭐", pack.iris, pack.stars),
             &format!("stars:{}", pack.stars),
             pack.stars,
         )
@@ -729,7 +729,7 @@ pub async fn send_star_invoices(tg: &TgClient, chat_id: i64) -> Result<()> {
 
 // ------------------------------------------------------------ ставки
 
-/// Списывает ставку. false — Ирисок не хватает.
+/// Списывает ставку. false — Шоколадок не хватает.
 pub async fn place_bet(db: &db::Db, user: i64, amount: i64) -> Result<bool> {
     let now = now_secs();
     let mut tx = db.begin().await?;

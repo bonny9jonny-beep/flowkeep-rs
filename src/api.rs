@@ -1,4 +1,4 @@
-//! HTTP API для мини-приложения: баланс, кубик, монетка и крестики-нолики на настоящих Ирисках.
+//! HTTP API для мини-приложения: баланс, кубик, монетка и крестики-нолики на настоящих Шоколадках.
 //! Каждый запрос подписан initData от Telegram. Без правильной подписи доступа нет.
 //! Исход игры считает сервер: приложение только показывает результат.
 
@@ -186,7 +186,7 @@ async fn dice(
 
     db::ensure_user(&st.app.db, uid).await.map_err(internal)?;
     if !economy::place_bet(&st.app.db, uid, req.bet).await.map_err(internal)? {
-        return Err(bad("не хватает Ирисок"));
+        return Err(bad("не хватает Шоколадок"));
     }
     let roll: i64 = rand::thread_rng().gen_range(1..=6);
     let won = match req.kind.as_str() {
@@ -219,7 +219,7 @@ async fn coin(
 
     db::ensure_user(&st.app.db, uid).await.map_err(internal)?;
     if !economy::place_bet(&st.app.db, uid, req.bet).await.map_err(internal)? {
-        return Err(bad("не хватает Ирисок"));
+        return Err(bad("не хватает Шоколадок"));
     }
     let heads: bool = rand::thread_rng().gen_bool(0.5);
     let won = heads == want_heads;
@@ -266,7 +266,7 @@ async fn ttt_start(
     check_bet(req.bet)?;
     db::ensure_user(&st.app.db, uid).await.map_err(internal)?;
 
-    // Незаконченная партия: её ставка возвращается, Ириски не теряются.
+    // Незаконченная партия: её ставка возвращается, Шоколадки не теряются.
     let unfinished = lock(&st.games).remove(&uid);
     if let Some(prev) = unfinished {
         economy::payout(&st.app.db, uid, prev.bet, "refund")
@@ -274,7 +274,7 @@ async fn ttt_start(
             .map_err(internal)?;
     }
     if !economy::place_bet(&st.app.db, uid, req.bet).await.map_err(internal)? {
-        return Err(bad("не хватает Ирисок"));
+        return Err(bad("не хватает Шоколадок"));
     }
     lock(&st.games).insert(uid, TttSession { board: [0; 9], bet: req.bet });
     let iris = economy::balance(&st.app.db, uid).await.map_err(internal)?;

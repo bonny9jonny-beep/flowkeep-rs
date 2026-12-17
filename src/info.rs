@@ -30,7 +30,7 @@ const GROUP_HELP: &str = "📋 <b>Команды FlowKeep в группе</b>\n\
 \n\
 Текстом: «FlowKeep, погода Москва». Как настроить: <code>/setup</code>";
 
-const CURRENCY: &str = "🍬 <b>Ириски</b> — внутренняя валюта FlowKeep.\n\
+const CURRENCY: &str = "🍫 <b>Шоколадки золотые</b> — внутренняя валюта FlowKeep.\n\
 \n\
 <b>Как получить</b>\n\
 • <code>/daily</code> каждый день, с премиумом вдвое больше\n\
@@ -45,12 +45,12 @@ const CURRENCY: &str = "🍬 <b>Ириски</b> — внутренняя вал
 const WEDDING: &str = "💍 <b>Свадьба</b>\n\
 \n\
 В группе ответьте на сообщение человека командой <code>/marry</code>.\n\
-Свадьба стоит 500 🍬, платит предложивший.\n\
+Свадьба стоит 500 🍫, платит предложивший.\n\
 \n\
 Супруг: <code>/spouse</code>\n\
 Развод: <code>/divorce</code>";
 
-const BETS: &str = "🎰 <b>Ставки на Ириски</b>\n\
+const BETS: &str = "🎰 <b>Ставки на Шоколадки</b>\n\
 \n\
 🎲 <b>Кубик</b> (анимация Telegram, число определяет сам кубик)\n\
 <code>/dice 50 4</code> — ставка 50 на число 4, выигрыш <b>x5</b>\n\
@@ -59,7 +59,7 @@ const BETS: &str = "🎰 <b>Ставки на Ириски</b>\n\
 🪙 <b>Монетка</b>\n\
 <code>/coin 100 орёл</code> или <code>/coin 100 решка</code> — выигрыш <b>x2</b>\n\
 \n\
-Ставка от 1 до 100000 🍬. Без ставки игра бесплатная: <code>/dice</code> и <code>/coin</code>.";
+Ставка от 1 до 100000 🍫. Без ставки игра бесплатная: <code>/dice</code> и <code>/coin</code>.";
 
 const GAMES: &str = "🎮 <b>Игры на двоих</b>\n\
 \n\

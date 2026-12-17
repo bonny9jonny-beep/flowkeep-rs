@@ -33,7 +33,7 @@ pub const CATALOG: &[(&str, &str)] = &[
     ("divorce", "развод"),
     ("wedding", "свадьба"),
     ("houses", "мои дома"),
-    ("currency", "ириски"),
+    ("currency", "шоколадки"),
     ("games", "игры"),
     ("menu", "меню"),
     ("help", "команды"),

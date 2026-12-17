@@ -389,10 +389,23 @@ async fn act(
             let (secs, reason) = split_duration(rest, 0);
             let until = if secs == 0 { 0 } else { now + secs };
             tg.ban_member(chat, target, until).await?;
+            sqlx::query("INSERT OR REPLACE INTO group_bans (chat_id, user_id, name, reason, created_at) VALUES (?, ?, ?, ?, ?)")
+                .bind(chat)
+                .bind(target)
+                .bind(who.to_string())
+                .bind(reason.to_string())
+                .bind(now)
+                .execute(&state.db)
+                .await?;
             Ok(format!("🚫 {who} забанен {}.{}", human(secs), reason_text(&reason)))
         }
         "/unban" => {
             tg.unban_member(chat, target).await?;
+            sqlx::query("DELETE FROM group_bans WHERE chat_id = ? AND user_id = ?")
+                .bind(chat)
+                .bind(target)
+                .execute(&state.db)
+                .await?;
             Ok(format!("{who} разбанен."))
         }
         "/kick" | "/kicksilent" => {

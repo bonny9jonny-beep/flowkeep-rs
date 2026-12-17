@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::Utc;
 use chrono_tz::{Tz, TZ_VARIANTS};
-use rand::Rng;
+use rand::{seq::SliceRandom, Rng};
 use serde::Deserialize;
 
 /// Города России с фиксированным смещением от UTC.
@@ -347,9 +347,37 @@ pub async fn fun_command(http: &reqwest::Client, command: &str, args: &str) -> O
         },
         "/dice" => dice_reply(),
         "/8ball" => ball_reply(args),
+        "/pct" => pct_reply(args),
+        "/choose" => choose_reply(args),
+        "/ping" => "Понг 🏓".to_string(),
         "/rate" => rate_reply(args),
         "/love" => love_reply(args),
         "/coin" => coin_reply(),
         _ => return None,
     })
+}
+
+/// «инфа кто прав» — случайная вероятность в процентах.
+fn pct_reply(args: &str) -> String {
+    let p = rand::thread_rng().gen_range(0..=100);
+    let subject = args.trim();
+    if subject.is_empty() {
+        format!("Инфа: {p}%")
+    } else {
+        format!("{subject} — инфа {p}%")
+    }
+}
+
+/// «выбери кофе или чай или сок» — выбирает один вариант. Разделители: «или» и запятая.
+fn choose_reply(args: &str) -> String {
+    let options: Vec<&str> = args
+        .split(',')
+        .flat_map(|part| part.split(" или "))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    match options.choose(&mut rand::thread_rng()) {
+        Some(pick) if options.len() >= 2 => format!("Выбираю: {pick}"),
+        _ => "Перечислите варианты, например: выбери кофе или чай или сок".to_string(),
+    }
 }

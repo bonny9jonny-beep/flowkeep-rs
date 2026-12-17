@@ -124,6 +124,21 @@ pub async fn handle_message(tg: &TgClient, state: &AppState, msg: Message) -> Re
     if crate::ranks::handle_command(tg, state, &msg, command, args).await? {
         return Ok(());
     }
+    if crate::relations::handle_command(tg, state, &msg, command, args).await? {
+        return Ok(());
+    }
+    if crate::social::handle_command(tg, state, &msg, command, args).await? {
+        return Ok(());
+    }
+    if crate::content::handle_command(tg, state, &msg, command, args).await? {
+        return Ok(());
+    }
+    if crate::warns::handle_command(tg, state, &msg, command, args).await? {
+        return Ok(());
+    }
+    if crate::votes::handle_command(tg, state, &msg, command, args).await? {
+        return Ok(());
+    }
     if moderation::handle_command(tg, state, &msg, command, args).await? {
         return Ok(());
     }
@@ -158,6 +173,10 @@ pub async fn handle_message(tg: &TgClient, state: &AppState, msg: Message) -> Re
         .await;
     }
 
+    if let Some(reply) = crate::play::command(chat_id, command, args) {
+        tg.send_message(chat_id, &reply, None).await?;
+        return Ok(());
+    }
     if let Some(reply) = extras::fun_command(&state.http, command, args).await {
         tg.send_message(chat_id, &reply, None).await?;
     }

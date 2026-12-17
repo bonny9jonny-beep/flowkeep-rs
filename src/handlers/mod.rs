@@ -19,6 +19,12 @@ pub async fn dispatch(tg: &TgClient, state: &AppState, upd: Update) -> Result<()
         return Ok(());
     }
     if !is_business && !state.role.chat() {
+        // Бизнес-бот в личке: объясняем, что он умеет и как подключить.
+        if let Some(msg) = upd.message {
+            if msg.chat.kind == "private" {
+                return business::send_help(tg, msg.chat.id).await;
+            }
+        }
         return Ok(());
     }
     if let Some(q) = upd.pre_checkout_query {
@@ -38,6 +44,12 @@ pub async fn dispatch(tg: &TgClient, state: &AppState, upd: Update) -> Result<()
         if data.starts_with("wd:") {
             return economy::handle_wedding_callback(tg, state, cq).await;
         }
+        if data.starts_with("rel:") {
+            return crate::relations::handle_callback(tg, state, cq).await;
+        }
+        if data.starts_with("vt:") {
+            return crate::votes::handle_callback(tg, state, cq).await;
+        }
         if data.starts_with("ch:") || data.starts_with("tp:") || data.starts_with("cp:") {
             return group::handle_callback(tg, &state.group, cq).await;
         }
@@ -45,6 +57,10 @@ pub async fn dispatch(tg: &TgClient, state: &AppState, upd: Update) -> Result<()
     }
     if let Some(conn) = upd.business_connection {
         return business::handle_connection(state, conn).await;
+    }
+    if let Some(cm) = upd.chat_member {
+        crate::content::on_join(tg, state, &cm).await?;
+        return crate::warns::track_member(state, cm).await;
     }
     if let Some(del) = upd.deleted_business_messages {
         return business::handle_deleted(tg, state, del).await;

@@ -1,4 +1,4 @@
-//! Кубик и монетка с анимацией и ставками на Ириски.
+//! Кубик и монетка с анимацией и ставками на Шоколадки.
 //!
 //! Кубик: настоящая анимация Telegram (sendDice). Число определяет сама анимация,
 //! бот только читает его из ответа и объявляет итог после того, как кубик остановился.
@@ -67,7 +67,7 @@ fn parse_amount(token: &str) -> Parsed<i64> {
         .parse()
         .map_err(|_| "Ставка должна быть числом, например <code>50</code>.".to_string())?;
     if !(MIN_BET..=MAX_BET).contains(&amount) {
-        return Err(format!("Ставка от {MIN_BET} до {MAX_BET} 🍬."));
+        return Err(format!("Ставка от {MIN_BET} до {MAX_BET} 🍫."));
     }
     Ok(amount)
 }
@@ -120,7 +120,7 @@ fn dice_result(choice: &DiceChoice, value: i64) -> (bool, i64) {
     }
 }
 
-/// Принимает ставку. false — Ирисок не хватило, ответ игроку уже отправлен.
+/// Принимает ставку. false — Шоколадок не хватило, ответ игроку уже отправлен.
 async fn take_bet(tg: &TgClient, state: &AppState, chat_id: i64, user_id: i64, amount: i64) -> Result<bool> {
     db::ensure_user(&state.db, user_id).await?;
     if economy::place_bet(&state.db, user_id, amount).await? {
@@ -128,7 +128,7 @@ async fn take_bet(tg: &TgClient, state: &AppState, chat_id: i64, user_id: i64, a
     }
     tg.send_rich(
         chat_id,
-        "⚠️ Не хватает Ирисок для такой ставки. Баланс: <code>/balance</code>",
+        "⚠️ Не хватает Шоколадок для такой ставки. Баланс: <code>/balance</code>",
         None,
     )
     .await?;
@@ -155,10 +155,10 @@ async fn settle(
         let prize = amount * mult;
         economy::payout(&state.db, user_id, prize, "win").await?;
         let bal = economy::balance(&state.db, user_id).await?;
-        format!("{headline}\n🎉 <b>Выигрыш: {prize} 🍬</b> (ставка {amount} × {mult})\n💰 Баланс: {bal} 🍬")
+        format!("{headline}\n🎉 <b>Выигрыш: {prize} 🍫</b> (ставка {amount} × {mult})\n💰 Баланс: {bal} 🍫")
     } else {
         let bal = economy::balance(&state.db, user_id).await?;
-        format!("{headline}\n😔 <b>Проигрыш: −{amount} 🍬</b>\n💰 Баланс: {bal} 🍬")
+        format!("{headline}\n😔 <b>Проигрыш: −{amount} 🍫</b>\n💰 Баланс: {bal} 🍫")
     };
     tg.send_rich(chat_id, &text, None).await?;
     Ok(())

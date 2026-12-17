@@ -4,7 +4,7 @@ use anyhow::Result;
 use zeroize::Zeroizing;
 
 use crate::{
-    aliases, calc, checkers, crypto, db, economy, extras, info, luck, menu,
+    aliases, calc, checkers, crypto, db, economy, extras, info, luck, menu, play,
     error::AppError,
     telegram::{Message, TgClient},
     ttt, AppState,
@@ -39,7 +39,7 @@ const HELP: &str = "❓ <b>Команды</b>\n\
 <code>/balance</code>, <code>/daily</code> — баланс и бонус\n\
 <code>/pay &lt;сумма&gt;</code> (ответом) — перевод\n\
 <code>/shop</code>, <code>/buy &lt;код&gt;</code>, <code>/houses</code> — дома\n\
-<code>/stars</code> — Ириски за Telegram Stars\n\
+<code>/stars</code> — Шоколадки за Telegram Stars\n\
 <code>/marry</code> (ответом), <code>/divorce</code>, <code>/spouse</code> — свадьба\n\
 <code>/premium</code> — премиум, удвоенный бонус\n\
 \n\
@@ -225,6 +225,8 @@ pub async fn handle(tg: &TgClient, state: &AppState, msg: Message) -> Result<()>
                 // Команда экономики уже обработана.
             } else if luck::handle_command(tg, state, &msg, command, args).await? {
                 // Кубик или монетка (с анимацией и ставками) отработали.
+            } else if let Some(reply) = play::command(chat_id, command, args) {
+                tg.send_message(chat_id, &reply, None).await?;
             } else if let Some(reply) = extras::fun_command(&state.http, command, args).await {
                 tg.send_message(chat_id, &reply, None).await?;
             } else {

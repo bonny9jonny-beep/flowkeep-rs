@@ -533,3 +533,29 @@ pub async fn run_timers(tg: Arc<TgClient>, state: Arc<AppState>) {
         }
     }
 }
+
+const BUSINESS_HELP: &str = "Бизнес-бот FlowKeep работает внутри твоих бизнес-чатов, а не в личке.
+
+Что умеет:
+• .calc 2+2 — калькулятор
+• .scam — проверка собеседника на мошенничество
+• .ai вопрос — ответ через Gemini по переписке
+• .troll — остроумный ответ на колкость собеседника
+• .clone / .unclone — эхо сообщений собеседника
+• .mute / .unmute — удаление сообщений собеседника (нужно право удалять)
+• .code, .bold, .italic, .strike, .under, .spoiler текст — оформление
+• .timer on Имя / .timer off — время в имени аккаунта
+• .meme запрос — GIF по запросу (нужен TENOR_KEY)
+• удалённые собеседником сообщения приходят сюда, в личку
+
+Как подключить:
+1. Нужен Telegram Premium.
+2. В @BotFather включи Business Mode у этого бота.
+3. В приложении Telegram: Настройки → Telegram Business → Чат-боты, выбери бота и выдай права.
+
+Команды пишутся в бизнес-чате от твоего аккаунта.";
+
+/// Ответ бизнес-бота в личке: список функций и шаги подключения.
+pub async fn send_help(tg: &TgClient, chat_id: i64) -> Result<()> {
+    tg.send_message(chat_id, BUSINESS_HELP, None).await
+}

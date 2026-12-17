@@ -81,7 +81,7 @@ nav.tabs .ico { display: block; font-size: 20px; }
         <div><div class="hint" id="balLabel">Демо-монеты приложения</div><div class="big" id="coins">100</div></div>
         <div style="text-align:right"><div class="hint">Игр / побед</div><div id="record">0 / 0</div></div>
       </div>
-      <p class="hint" id="demoNote" style="margin:8px 0 0">Эти монеты живут только в приложении и не связаны с Ирисками бота.</p>
+      <p class="hint" id="demoNote" style="margin:8px 0 0">Эти монеты живут только в приложении и не связаны с Шоколадками бота.</p>
     </div>
 
     <div class="card">
@@ -483,8 +483,8 @@ const COMMANDS = [
   ['/settings', 'Ключ Gemini и режимы'], ['/set_key <KEY>', 'Ключ Gemini'], ['/toggle_autoreply', 'Автоответчик'],
   ['/calc 2+2*3', 'Калькулятор'], ['/count 10', 'Обратный отсчёт'], ['/time Москва', 'Время в городе'],
   ['/weather Москва', 'Погода'], ['/stats', 'Ваша статистика'],
-  ['/balance', 'Баланс Ирисок'], ['/daily', 'Ежедневный бонус'], ['/shop', 'Дома за Ириски'],
-  ['/premium', 'Премиум: удвоенный бонус'], ['/marry', 'Свадьба (ответом)'], ['/stars', 'Ириски за Stars'],
+  ['/balance', 'Баланс Шоколадок'], ['/daily', 'Ежедневный бонус'], ['/shop', 'Дома за Шоколадки'],
+  ['/premium', 'Премиум: удвоенный бонус'], ['/marry', 'Свадьба (ответом)'], ['/stars', 'Шоколадки за Stars'],
   ['/dice 50 4', 'Кубик со ставкой'], ['/coin 100 орёл', 'Монетка со ставкой'], ['/ttt', 'Крестики-нолики с ботом'],
   ['/8ball', 'Шар судьбы'], ['/rate', 'Оценка'], ['/love', 'Совместимость'],
 ];
@@ -522,7 +522,7 @@ async function api(path, body) {
 }
 function setIris(v) {
   st.coins = v;
-  $('#balLabel').textContent = 'Ириски (баланс бота)';
+  $('#balLabel').textContent = 'Шоколадки (баланс бота)';
   renderStats();
 }
 async function initServer() {

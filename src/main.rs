@@ -20,6 +20,12 @@ mod llm;
 mod telegram;
 mod access;
 mod api;
+mod play;
+mod votes;
+mod warns;
+mod content;
+mod social;
+mod relations;
 mod ranks;
 mod ttt;
 
@@ -83,7 +89,7 @@ async fn main() -> Result<()> {
         tokio::spawn(handlers::business::run_timers(tg.clone(), state.clone()));
     }
 
-    // API для мини-приложения: кубик, монетка, крестики-нолики на Ириски.
+    // API для мини-приложения: кубик, монетка, крестики-нолики на Шоколадки.
     let api_port: u16 = std::env::var("API_PORT")
         .ok()
         .and_then(|v| v.parse().ok())

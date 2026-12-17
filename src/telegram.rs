@@ -41,6 +41,23 @@ pub struct Update {
     pub pre_checkout_query: Option<PreCheckoutQuery>,
     #[serde(default)]
     pub deleted_business_messages: Option<DeletedBusinessMessages>,
+    #[serde(default)]
+    pub chat_member: Option<ChatMemberUpdated>,
+}
+
+/// Изменение статуса участника группы (бан, кик, выход, назначение админом).
+#[derive(Deserialize, Clone, Debug)]
+pub struct ChatMemberUpdated {
+    pub chat: Chat,
+    pub new_chat_member: ChatMember,
+    #[serde(default)]
+    pub old_chat_member: Option<ChatMember>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct ChatMember {
+    pub user: User,
+    pub status: String,
 }
 
 /// Удалённые сообщения бизнес-чата: Telegram присылает только номера, без содержимого.
@@ -285,6 +302,7 @@ impl TgClient {
                     "business_message",
                     "edited_business_message",
                     "deleted_business_messages",
+                    "chat_member",
                     "callback_query",
                     "pre_checkout_query"
                 ],
@@ -594,6 +612,27 @@ impl TgClient {
                 &json!({ "business_connection_id": business_connection_id, "first_name": first_name }),
             )
             .await?;
+        Ok(())
+    }
+
+    /// Закрепляет сообщение в группе (без уведомления).
+    pub async fn pin_message(&self, chat_id: i64, message_id: i32) -> Result<()> {
+        let _: bool = self
+            .call(
+                "pinChatMessage",
+                &json!({ "chat_id": chat_id, "message_id": message_id, "disable_notification": true }),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Открепляет сообщение; без message_id открепляется последнее закреплённое.
+    pub async fn unpin_message(&self, chat_id: i64, message_id: Option<i32>) -> Result<()> {
+        let mut body = json!({ "chat_id": chat_id });
+        if let Some(id) = message_id {
+            body["message_id"] = json!(id);
+        }
+        let _: bool = self.call("unpinChatMessage", &body).await?;
         Ok(())
     }
 
