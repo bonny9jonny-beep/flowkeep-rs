@@ -31,7 +31,9 @@ async fn handle(state: &AppState, line: &str) -> Result<String> {
             "Команды консоли:",
             "  chats            — группы, которые видит бот: id и название",
             "  users            — сколько пользователей в базе",
+            "  players          — игроки: ID, имя и баланс",
             "  balance ID       — баланс пользователя",
+            "  take ID N        — отнять N 🍫 у пользователя (не больше, чем есть)",
             "  give ID N        — выдать N 🍫 пользователю",
             "  give all N       — выдать N 🍫 всем пользователям из базы",
         ]
@@ -51,6 +53,35 @@ async fn handle(state: &AppState, line: &str) -> Result<String> {
         ["users"] => {
             let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users").fetch_one(&state.db).await?;
             Ok(format!("Пользователей в базе: {n}"))
+        }
+        ["players"] => {
+            let rows: Vec<(i64, String)> =
+                sqlx::query_as("SELECT user_id, name FROM users ORDER BY user_id LIMIT 100").fetch_all(&state.db).await?;
+            if rows.is_empty() {
+                return Ok("Игроков пока нет.".to_string());
+            }
+            let mut lines = Vec::new();
+            for (uid, name) in rows {
+                let b = economy::balance(&state.db, uid).await?;
+                let name = if name.is_empty() { "(имя неизвестно)" } else { name.as_str() };
+                lines.push(format!("{uid}  {name}  {b} 🍫"));
+            }
+            Ok(lines.join("\n"))
+        }
+        ["take", id, n] => {
+            let uid: i64 = id.parse()?;
+            let amount: i64 = n.parse()?;
+            if amount < 1 {
+                return Ok("Сумма должна быть больше нуля.".to_string());
+            }
+            let have = economy::balance(&state.db, uid).await?;
+            let take = amount.min(have);
+            if take == 0 {
+                return Ok(format!("У {uid} нет шоколадок."));
+            }
+            economy::place_bet(&state.db, uid, take).await?;
+            let left = economy::balance(&state.db, uid).await?;
+            Ok(format!("Отнято {take} 🍫 у {uid}. Осталось: {left} 🍫."))
         }
         ["balance", id] => {
             let uid: i64 = id.parse()?;

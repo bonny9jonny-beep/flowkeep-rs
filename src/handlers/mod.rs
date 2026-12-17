@@ -21,6 +21,14 @@ pub async fn dispatch(tg: &TgClient, state: &AppState, upd: Update) -> Result<()
             .execute(&state.db)
             .await?;
         }
+        if let Some(u) = m.from.as_ref() {
+            crate::db::ensure_user(&state.db, u.id).await?;
+            sqlx::query("UPDATE users SET name = ? WHERE user_id = ?")
+                .bind(u.first_name.clone().unwrap_or_default())
+                .bind(u.id)
+                .execute(&state.db)
+                .await?;
+        }
         let who = m.from.as_ref().and_then(|u| u.first_name.clone()).unwrap_or_else(|| "?".to_string());
         let place = m.chat.title.clone().unwrap_or_else(|| "личка".to_string());
         let text = m.text.clone().or_else(|| m.caption.clone()).unwrap_or_else(|| "[медиа]".to_string());
