@@ -122,7 +122,7 @@ pub async fn handle_command(
     command: &str,
     args: &str,
 ) -> Result<bool> {
-    if !matches!(command, "/rp" | "/anketa" | "/bmsave" | "/bm" | "/bmlist" | "/bmdel" | "/gift" | "/gifts" | "/giftlog") {
+    if !matches!(command, "/rp" | "/anketa" | "/bmsave" | "/bm" | "/bmlist" | "/bmdel" | "/gift" | "/gifts" | "/giftlog" | "/id") {
         return Ok(false);
     }
     let Some(from) = msg.from.as_ref() else {
@@ -222,6 +222,25 @@ pub async fn handle_command(
                 None,
             )
             .await?;
+        }
+        "/id" => {
+            // Ответом на сообщение — данные автора; с @ником — если бот его знает; иначе свои.
+            let (uid, username, name) = if let Some(t) = reply_user.clone() {
+                (t.id, t.username.clone(), display(&t))
+            } else if !args.is_empty() {
+                match crate::moderation::resolve_target(msg, args) {
+                    Some((id, uname, who)) => (id, uname, who),
+                    None => {
+                        tg.send_message(chat, "Не знаю такого участника. Ответьте на его сообщение или укажите @ник, которого бот уже видел.", None).await?;
+                        return Ok(true);
+                    }
+                }
+            } else {
+                (from.id, from.username.clone(), display(from))
+            };
+            let nick = username.map(|u| format!("@{u}")).unwrap_or_else(|| "нет".to_string());
+            let text = format!("👤 Имя: {name}\n🔗 Ник: {nick}\n🆔 ID: {uid}\n💬 ID чата: {chat}");
+            tg.send_message(chat, &text, None).await?;
         }
         "/giftlog" => {
             let rows: Vec<(String, i64)> = sqlx::query_as(
