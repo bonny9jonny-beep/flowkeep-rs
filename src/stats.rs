@@ -36,6 +36,17 @@ pub async fn record(db: &Db, chat: i64, user: i64, name: &str, ts: i64) -> Resul
     .bind(name)
     .execute(db)
     .await?;
+    // Реестр чистки: фиксируем последнюю активность; joined_at не затираем.
+    sqlx::query(
+        "INSERT INTO group_members (chat_id, user_id, name, joined_at, last_msg_at) VALUES (?, ?, ?, 0, ?)
+         ON CONFLICT(chat_id, user_id) DO UPDATE SET last_msg_at = excluded.last_msg_at, name = excluded.name",
+    )
+    .bind(chat)
+    .bind(user)
+    .bind(name)
+    .bind(ts)
+    .execute(db)
+    .await?;
     Ok(())
 }
 
