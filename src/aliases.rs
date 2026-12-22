@@ -214,6 +214,12 @@ const SIGNED_PHRASES: &[(char, &str, &str)] = &[
     ('-', "сайты", "/blkdel"),
     ('+', "чат ссылка по заявкам", "/joinlink"),
     ('-', "чат ссылка", "/unjoinlink"),
+    ('+', "чаты", "/fchats_on"),
+    ('-', "чаты", "/fchats_off"),
+    ('+', "теги", "/ftags_on"),
+    ('-', "теги", "/ftags_off"),
+    ('+', "боты", "/fbots_on"),
+    ('-', "боты", "/fbots_off"),
 ];
 
 fn match_phrase(rest: &str) -> Option<String> {
@@ -376,6 +382,12 @@ mod tests {
             Some("/allow https://example.com/page")
         );
         assert_eq!(to_command("чат-ссылка", false).as_deref(), Some("/chatlink"));
+        assert_eq!(to_command("+Чаты", false).as_deref(), Some("/fchats_on"));
+        assert_eq!(to_command("-Чаты", false).as_deref(), Some("/fchats_off"));
+        assert_eq!(to_command("+Теги", false).as_deref(), Some("/ftags_on"));
+        assert_eq!(to_command("-Теги", false).as_deref(), Some("/ftags_off"));
+        assert_eq!(to_command("+Боты", false).as_deref(), Some("/fbots_on"));
+        assert_eq!(to_command("-Боты", false).as_deref(), Some("/fbots_off"));
         assert_eq!(
             to_command("+Модер 2 42", false).as_deref(),
             Some("/modset 2 42")

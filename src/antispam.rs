@@ -51,11 +51,15 @@ pub struct Settings {
     pub stickers: bool,
     pub voice: bool,
     pub flood_limit: i64,
+    pub block_chats: bool,
+    pub block_tags: bool,
+    pub block_bots: bool,
 }
 
 pub async fn load_settings(db: &Db, chat: i64) -> Result<Settings> {
     let row = sqlx::query(
-        "SELECT block_links, block_forwards, block_stickers, block_voice, flood_limit
+        "SELECT block_links, block_forwards, block_stickers, block_voice, flood_limit,
+                block_chats, block_tags, block_bots
          FROM group_settings WHERE chat_id = ?",
     )
     .bind(chat)
@@ -68,6 +72,9 @@ pub async fn load_settings(db: &Db, chat: i64) -> Result<Settings> {
             stickers: r.get::<i64, _>("block_stickers") != 0,
             voice: r.get::<i64, _>("block_voice") != 0,
             flood_limit: r.get::<i64, _>("flood_limit"),
+            block_chats: r.get::<i64, _>("block_chats") != 0,
+            block_tags: r.get::<i64, _>("block_tags") != 0,
+            block_bots: r.get::<i64, _>("block_bots") != 0,
         },
         None => Settings::default(),
     })
@@ -132,6 +139,49 @@ pub async fn list_words(db: &Db, chat: i64) -> Result<Vec<String>> {
             .fetch_all(db)
             .await?;
     Ok(words)
+}
+
+/// true — ссылка-приглашение в другой чат (t.me/+…, t.me/joinchat/…).
+fn is_chat_invite_url(url: &str) -> bool {
+    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    for host in ["t.me/", "www.t.me/", "telegram.me/"] {
+        if let Some(path) = rest.strip_prefix(host) {
+            return path.starts_with('+') || path.starts_with("joinchat");
+        }
+    }
+    false
+}
+
+/// Команды категорий фильтра: /fchats_on/off, /ftags_on/off, /fbots_on/off.
+pub async fn category_command(
+    tg: &TgClient,
+    state: &AppState,
+    chat: i64,
+    command: &str,
+) -> Result<()> {
+    let (column, label, on) = match command {
+        "/fchats_on" => ("block_chats", "фильтр чатов", true),
+        "/fchats_off" => ("block_chats", "фильтр чатов", false),
+        "/ftags_on" => ("block_tags", "фильтр тегов", true),
+        "/ftags_off" => ("block_tags", "фильтр тегов", false),
+        "/fbots_on" => ("block_bots", "фильтр ботов", true),
+        "/fbots_off" => ("block_bots", "фильтр ботов", false),
+        _ => return Ok(()),
+    };
+    ensure_row(&state.db, chat).await?;
+    let sql = format!("UPDATE group_settings SET {column} = ? WHERE chat_id = ?");
+    sqlx::query(&sql)
+        .bind(if on { 1 } else { 0 })
+        .bind(chat)
+        .execute(&state.db)
+        .await?;
+    tg.send_message(
+        chat,
+        &format!("✅ {label}: {}", if on { "включен" } else { "выключен" }),
+        None,
+    )
+    .await?;
+    Ok(())
 }
 
 /// Домен из URL в нижнем регистре: без схемы, пути и credentials. None — не URL.
@@ -276,11 +326,16 @@ pub async fn check(tg: &TgClient, state: &AppState, msg: &Message) -> Result<boo
     let Some(from) = msg.from.as_ref() else {
         return Ok(false);
     };
-    if from.is_bot {
-        return Ok(false);
-    }
     let chat = msg.chat.id;
     let settings = load_settings(&state.db, chat).await?;
+    if from.is_bot {
+        // Фильтр ботов: сообщения других ботов удаляются, иначе ботов не трогаем.
+        if settings.block_bots {
+            let _ = tg.delete_message(chat, msg.message_id).await;
+            return Ok(true);
+        }
+        return Ok(false);
+    }
     let words = list_words(&state.db, chat).await?;
     let blocked_domains = list_domains(&state.db, chat, false).await?;
     let active = settings.links
@@ -289,7 +344,9 @@ pub async fn check(tg: &TgClient, state: &AppState, msg: &Message) -> Result<boo
         || settings.voice
         || settings.flood_limit > 0
         || !words.is_empty()
-        || !blocked_domains.is_empty();
+        || !blocked_domains.is_empty()
+        || settings.block_chats
+        || settings.block_tags;
     if !active {
         return Ok(false);
     }
@@ -327,12 +384,32 @@ pub async fn check(tg: &TgClient, state: &AppState, msg: &Message) -> Result<boo
         });
     }
 
+    // Категории фильтра: ссылки-приглашения в другие чаты и теги/упоминания.
+    let mut bad_category = false;
+    if settings.block_chats || settings.block_tags {
+        for e in msg.entities.iter().chain(msg.caption_entities.iter()) {
+            if settings.block_tags && matches!(e.kind.as_str(), "mention" | "text_mention" | "hashtag") {
+                bad_category = true;
+                break;
+            }
+            if settings.block_chats {
+                if let Some(url) = e.url.as_deref() {
+                    if is_chat_invite_url(url) {
+                        bad_category = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     let violation = (settings.links && has_link)
         || (settings.forwards && msg.forward_origin.is_some())
         || (settings.stickers && msg.sticker.is_some())
         || (settings.voice && msg.voice.is_some())
         || bad_word
-        || bad_domain;
+        || bad_domain
+        || bad_category;
     if violation {
         let _ = tg.delete_message(chat, msg.message_id).await;
         return Ok(true);

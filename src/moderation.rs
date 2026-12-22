@@ -280,7 +280,8 @@ pub async fn handle_command(
         command,
         "/mute" | "/unmute" | "/ban" | "/unban" | "/kick" | "/kicksilent" | "/warn" | "/antispam"
             | "/addword" | "/delword" | "/words" | "/purge" | "/delmsg" | "/mutes" | "/muticheck"
-            | "/blkadd" | "/blkdel" | "/blklist" | "/allow" | "/unallow"
+            | "/blkadd" | "/blkdel" | "/blklist" | "/allow" | "/unallow" | "/fchats_on" | "/fchats_off"
+            | "/ftags_on" | "/ftags_off" | "/fbots_on" | "/fbots_off"
     );
     if !known {
         return Ok(false);
@@ -350,6 +351,9 @@ pub async fn handle_command(
 
         "/blkadd" | "/blkdel" | "/blklist" | "/allow" | "/unallow" => {
             antispam::domains_command(tg, state, chat, command, args).await?;
+        }
+        "/fchats_on" | "/fchats_off" | "/ftags_on" | "/ftags_off" | "/fbots_on" | "/fbots_off" => {
+            antispam::category_command(tg, state, chat, command).await?;
         }
 
         "/purge" => purge(tg, msg, chat, args).await?,
