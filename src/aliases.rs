@@ -24,6 +24,10 @@ const PHRASES: &[(&str, &str)] = &[
     ("свадьба", "/wedding"),
     ("антиспам", "/antispam"),
     ("чат-ссылка", "/chatlink"),
+    ("чаты", "/chats"),
+    ("сетка модеры", "/grid_mods"),
+    ("сетка баны", "/grid_bans"),
+    ("сетка кик", "/grid_kick"),
     ("разбан", "/unban"),
     ("размут", "/unmute"),
     ("бан", "/ban"),
@@ -220,6 +224,10 @@ const SIGNED_PHRASES: &[(char, &str, &str)] = &[
     ('-', "теги", "/ftags_off"),
     ('+', "боты", "/fbots_on"),
     ('-', "боты", "/fbots_off"),
+    ('+', "глмодер", "/glmod_add"),
+    ('-', "глмодер", "/glmod_del"),
+    ('+', "гладмин", "/gladmin_add"),
+    ('-', "гладмин", "/gladmin_del"),
 ];
 
 fn match_phrase(rest: &str) -> Option<String> {
@@ -388,6 +396,44 @@ mod tests {
         assert_eq!(to_command("-Теги", false).as_deref(), Some("/ftags_off"));
         assert_eq!(to_command("+Боты", false).as_deref(), Some("/fbots_on"));
         assert_eq!(to_command("-Боты", false).as_deref(), Some("/fbots_off"));
+        assert_eq!(
+            to_command("+Модер 2 42", false).as_deref(),
+            Some("/modset 2 42")
+        );
+        assert_eq!(to_command("-Смс 10", false).as_deref(), Some("/delmsg 10"));
+    }
+
+    #[test]
+    fn phrases_resolve_to_chat_grid_commands() {
+        assert_eq!(to_command("чаты", false).as_deref(), Some("/chats"));
+        assert_eq!(
+            to_command("+Глмодер 42", false).as_deref(),
+            Some("/glmod_add 42")
+        );
+        assert_eq!(
+            to_command("-Глмодер 42", false).as_deref(),
+            Some("/glmod_del 42")
+        );
+        assert_eq!(
+            to_command("+Гладмин 42", false).as_deref(),
+            Some("/gladmin_add 42")
+        );
+        assert_eq!(
+            to_command("-Гладмин 42", false).as_deref(),
+            Some("/gladmin_del 42")
+        );
+        assert_eq!(
+            to_command("сетка модеры", false).as_deref(),
+            Some("/grid_mods")
+        );
+        assert_eq!(
+            to_command("сетка баны", false).as_deref(),
+            Some("/grid_bans")
+        );
+        assert_eq!(
+            to_command("сетка кик 42", false).as_deref(),
+            Some("/grid_kick 42")
+        );
         assert_eq!(
             to_command("+Модер 2 42", false).as_deref(),
             Some("/modset 2 42")
