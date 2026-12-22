@@ -429,27 +429,73 @@ pub async fn track_member(state: &AppState, cm: ChatMemberUpdated) -> Result<()>
     }
     let chat = cm.chat.id;
     let user = cm.new_chat_member.user;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let name = user.first_name.clone().unwrap_or_default();
     match cm.new_chat_member.status.as_str() {
         // INSERT OR IGNORE: если бан сделал сам бот, причина уже записана, её не затираем.
         "kicked" => {
             sqlx::query("INSERT OR IGNORE INTO group_bans (chat_id, user_id, name, reason, created_at) VALUES (?, ?, ?, ?, ?)")
                 .bind(chat)
                 .bind(user.id)
-                .bind(user.first_name.clone().unwrap_or_default())
+                .bind(&name)
                 .bind("вручную")
-                .bind(std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs() as i64)
-                    .unwrap_or(0))
+                .bind(now)
+                .execute(&state.db)
+                .await?;
+            // Реестр чистки: участник исключён.
+            sqlx::query("DELETE FROM group_members WHERE chat_id = ? AND user_id = ?")
+                .bind(chat)
+                .bind(user.id)
+                .execute(&state.db)
+                .await?;
+            sqlx::query("INSERT INTO group_departures (chat_id, user_id, name, kind, at) VALUES (?, ?, ?, 'kicked', ?)")
+                .bind(chat)
+                .bind(user.id)
+                .bind(&name)
+                .bind(now)
                 .execute(&state.db)
                 .await?;
         }
-        "member" | "left" | "administrator" | "creator" => {
+        "left" => {
             sqlx::query("DELETE FROM group_bans WHERE chat_id = ? AND user_id = ?")
                 .bind(chat)
                 .bind(user.id)
                 .execute(&state.db)
                 .await?;
+            // Реестр чистки: участник вышел.
+            sqlx::query("DELETE FROM group_members WHERE chat_id = ? AND user_id = ?")
+                .bind(chat)
+                .bind(user.id)
+                .execute(&state.db)
+                .await?;
+            sqlx::query("INSERT INTO group_departures (chat_id, user_id, name, kind, at) VALUES (?, ?, ?, 'left', ?)")
+                .bind(chat)
+                .bind(user.id)
+                .bind(&name)
+                .bind(now)
+                .execute(&state.db)
+                .await?;
+        }
+        "member" | "administrator" | "creator" => {
+            sqlx::query("DELETE FROM group_bans WHERE chat_id = ? AND user_id = ?")
+                .bind(chat)
+                .bind(user.id)
+                .execute(&state.db)
+                .await?;
+            // Реестр чистки: при конфликте joined_at и last_msg_at сохраняются.
+            sqlx::query(
+                "INSERT INTO group_members (chat_id, user_id, name, joined_at, last_msg_at) VALUES (?, ?, ?, ?, 0)
+                 ON CONFLICT(chat_id, user_id) DO UPDATE SET name = excluded.name",
+            )
+            .bind(chat)
+            .bind(user.id)
+            .bind(&name)
+            .bind(now)
+            .execute(&state.db)
+            .await?;
         }
         _ => {}
     }

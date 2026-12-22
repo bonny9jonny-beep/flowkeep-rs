@@ -12,14 +12,14 @@ use crate::{antispam, db::Db, ranks, telegram::{Message, TgClient}, warns, AppSt
 /// Автоматический мут на сутки при достижении лимита варнов.
 const WARN_MUTE_SECS: i64 = 86_400;
 
-fn now_secs() -> i64 {
+pub(crate) fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
 }
 
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
@@ -175,6 +175,8 @@ async fn reset_warns(db: &Db, chat: i64, user: i64) -> Result<()> {
 
 const MAX_PURGE: i32 = 1000;
 const MAX_DELMSG: i32 = 100;
+/// С Premium можно удалять до 1000 сообщений за раз.
+const MAX_DELMSG_PREMIUM: i32 = 1000;
 
 /// «тихо» в аргументах: без подтверждения в чат.
 fn is_silent(args: &str) -> bool {
@@ -218,21 +220,49 @@ async fn purge(tg: &TgClient, msg: &Message, chat: i64, args: &str) -> Result<()
 }
 
 /// -Смс {число} — удалить указанное число последних сообщений перед командой.
-async fn delete_last(tg: &TgClient, msg: &Message, chat: i64, args: &str) -> Result<()> {
+async fn delete_last(
+    tg: &TgClient,
+    state: &AppState,
+    msg: &Message,
+    chat: i64,
+    args: &str,
+) -> Result<()> {
+    let silent = is_silent(args);
+    let first_word = args.split_whitespace().next().unwrap_or("");
+    if first_word.parse::<i32>().is_err() {
+        // «-Смс» (или «-Смс тихо») ответом: удалить одно отмеченное сообщение.
+        if let Some(reply) = msg.reply_to_message.as_ref() {
+            tg.delete_message(chat, reply.message_id).await?;
+            if !silent {
+                tg.send_message(chat, "🧹 Готово.", None).await?;
+            }
+            return Ok(());
+        }
+    }
+    let premium = match msg.from.as_ref() {
+        Some(from) => crate::economy::premium_until(&state.db, from.id).await.unwrap_or(0)
+            > now_secs(),
+        None => false,
+    };
+    let max = if premium { MAX_DELMSG_PREMIUM } else { MAX_DELMSG };
     let n: Option<i32> = args
         .split_whitespace()
         .next()
         .and_then(|s| s.parse().ok())
-        .filter(|n| (1..=MAX_DELMSG).contains(n));
+        .filter(|n| (1..=max).contains(n));
     let Some(n) = n else {
-        tg.send_message(chat, &format!("Укажите число от 1 до {MAX_DELMSG}: -Смс 10"), None)
-            .await?;
+        tg.send_message(
+            chat,
+            &format!("Укажите число от 1 до {max}: -Смс 10. Или ответьте на сообщение, чтобы удалить одно."),
+            None,
+        )
+        .await?;
         return Ok(());
     };
     let first = (msg.message_id - n).max(1);
     let ids: Vec<i32> = (first..=msg.message_id).collect();
     delete_ids(tg, chat, &ids).await;
-    if !is_silent(args) {
+    if !silent {
         tg.send_message(chat, "🧹 Готово.", None).await?;
     }
     Ok(())
@@ -318,7 +348,7 @@ pub async fn handle_command(
         }
 
         "/purge" => purge(tg, msg, chat, args).await?,
-        "/delmsg" => delete_last(tg, msg, chat, args).await?,
+        "/delmsg" => delete_last(tg, state, msg, chat, args).await?,
         "/mutes" => show_mutes(tg, state, chat).await?,
         "/muticheck" => check_mute(tg, state, msg, chat, args).await?,
         _ => punish(tg, state, msg, chat, from.id, command, args).await?,

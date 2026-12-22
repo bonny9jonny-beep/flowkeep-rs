@@ -28,6 +28,7 @@ mod content;
 mod social;
 mod relations;
 mod casino;
+mod cleanup;
 mod extra_econ;
 mod economy_more;
 mod ranks;

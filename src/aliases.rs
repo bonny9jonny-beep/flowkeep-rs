@@ -27,6 +27,13 @@ const PHRASES: &[(&str, &str)] = &[
     ("размут", "/unmute"),
     ("бан", "/ban"),
     ("мут", "/mute"),
+    ("кик молчунов", "/kicksilentusers"),
+    ("кик неактив", "/kickinactive"),
+    ("кик актив", "/kickactive"),
+    ("кик новичков", "/kicknew"),
+    ("кик по смс", "/kicklowmsg"),
+    ("кик удалённых", "/kickbanned"),
+    ("кто удалён", "/wholeft"),
     ("кик тихо", "/kicksilent"),
     ("кик", "/kick"),
     ("пург", "/purge"),
@@ -283,6 +290,40 @@ mod tests {
         assert_eq!(
             to_command("!модер теги +", false).as_deref(),
             Some("/modtags +")
+        );
+    }
+
+    #[test]
+    fn phrases_resolve_to_cleanup_commands() {
+        assert_eq!(
+            to_command("кик молчунов 30д", false).as_deref(),
+            Some("/kicksilentusers 30д")
+        );
+        assert_eq!(
+            to_command("!кик неактив 14д", false).as_deref(),
+            Some("/kickinactive 14д")
+        );
+        assert_eq!(
+            to_command("кик актив 7д", false).as_deref(),
+            Some("/kickactive 7д")
+        );
+        assert_eq!(
+            to_command("кик новичков 3д", false).as_deref(),
+            Some("/kicknew 3д")
+        );
+        assert_eq!(
+            to_command("!кик по смс 5 7д", false).as_deref(),
+            Some("/kicklowmsg 5 7д")
+        );
+        assert_eq!(
+            to_command("кик удалённых", false).as_deref(),
+            Some("/kickbanned")
+        );
+        assert_eq!(to_command("кто удалён", false).as_deref(), Some("/wholeft"));
+        assert_eq!(to_command("кик 42", false).as_deref(), Some("/kick 42"));
+        assert_eq!(
+            to_command("кик тихо 42", false).as_deref(),
+            Some("/kicksilent 42")
         );
     }
 
