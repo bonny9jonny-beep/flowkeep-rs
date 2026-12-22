@@ -32,6 +32,9 @@ const PHRASES: &[(&str, &str)] = &[
     ("репорт", "/report"),
     ("репорты", "/reports"),
     ("дежурный", "/duty"),
+    ("наградить", "/award"),
+    ("награды", "/awards"),
+    ("снять награды", "/awarddel"),
     ("сетка модеры", "/grid_mods"),
     ("сетка баны", "/grid_bans"),
     ("сетка кик", "/grid_kick"),
@@ -235,6 +238,7 @@ const SIGNED_PHRASES: &[(char, &str, &str)] = &[
     ('-', "глмодер", "/glmod_del"),
     ('+', "гладмин", "/gladmin_add"),
     ('-', "гладмин", "/gladmin_del"),
+    ('+', "рп", "/rpadd"),
 ];
 
 fn match_phrase(rest: &str) -> Option<String> {
@@ -465,5 +469,22 @@ mod tests {
         );
         assert_eq!(to_command("репорты", false).as_deref(), Some("/reports"));
         assert_eq!(to_command("дежурный", false).as_deref(), Some("/duty"));
+    }
+
+    #[test]
+    fn phrases_resolve_to_awards_and_custom_rp() {
+        assert_eq!(
+            to_command("наградить 42 медаль", false).as_deref(),
+            Some("/award 42 медаль")
+        );
+        assert_eq!(to_command("награды", false).as_deref(), Some("/awards"));
+        assert_eq!(
+            to_command("снять награды 42", false).as_deref(),
+            Some("/awarddel 42")
+        );
+        assert_eq!(
+            to_command("+рп обнять %user% обнимает %target%", false).as_deref(),
+            Some("/rpadd обнять %user% обнимает %target%")
+        );
     }
 }

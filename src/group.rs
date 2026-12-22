@@ -94,6 +94,10 @@ pub async fn handle_message(tg: &TgClient, state: &AppState, msg: Message) -> Re
     let (Some(from), Some(text)) = (msg.from.as_ref(), msg.text.as_deref()) else {
         return Ok(());
     };
+    // Пользовательские RP-команды исполняются текстом в ответ на сообщение.
+    if crate::awards::try_custom_rp(tg, state, &msg).await? {
+        return Ok(());
+    }
     // В группе команда работает только с именем бота: «Крабик, погода Москва».
     let aliased = aliases::to_command(text, true);
     let text = aliased.as_deref().unwrap_or(text);
@@ -152,6 +156,9 @@ pub async fn handle_message(tg: &TgClient, state: &AppState, msg: Message) -> Re
         return Ok(());
     }
     if crate::utils::handle_command(tg, state, &msg, command, args).await? {
+        return Ok(());
+    }
+    if crate::awards::handle_command(tg, state, &msg, command, args).await? {
         return Ok(());
     }
     if crate::votes::handle_command(tg, state, &msg, command, args).await? {
