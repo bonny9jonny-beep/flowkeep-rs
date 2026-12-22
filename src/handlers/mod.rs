@@ -10,6 +10,7 @@ use crate::{
 };
 
 pub async fn dispatch(tg: &TgClient, state: &AppState, upd: Update) -> Result<()> {
+    crate::utils::notify_due(tg, state).await?;
     if let Some(m) = upd.message.as_ref() {
         if m.chat.kind == "group" || m.chat.kind == "supergroup" {
             sqlx::query(

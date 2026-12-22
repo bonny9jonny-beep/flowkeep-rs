@@ -74,6 +74,10 @@ pub async fn handle(tg: &TgClient, state: &AppState, msg: Message) -> Result<()>
 
     db::ensure_user(&state.db, user_id).await?;
 
+    if crate::utils::handle_command(tg, state, &msg, command, args).await? {
+        return Ok(());
+    }
+
     match command {
         "/help" => menu::send_commands(tg, chat_id).await?,
         "/app" => menu::send_app(tg, state, chat_id).await?,
