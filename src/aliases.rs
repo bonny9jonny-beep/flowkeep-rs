@@ -25,6 +25,13 @@ const PHRASES: &[(&str, &str)] = &[
     ("антиспам", "/antispam"),
     ("чат-ссылка", "/chatlink"),
     ("чаты", "/chats"),
+    ("таймер", "/timer"),
+    ("таймеры", "/timers"),
+    ("когда зашел", "/joined"),
+    ("когда зашёл", "/joined"),
+    ("репорт", "/report"),
+    ("репорты", "/reports"),
+    ("дежурный", "/duty"),
     ("сетка модеры", "/grid_mods"),
     ("сетка баны", "/grid_bans"),
     ("сетка кик", "/grid_kick"),
@@ -439,5 +446,24 @@ mod tests {
             Some("/modset 2 42")
         );
         assert_eq!(to_command("-Смс 10", false).as_deref(), Some("/delmsg 10"));
+    }
+
+    #[test]
+    fn phrases_resolve_to_utils_commands() {
+        assert_eq!(
+            to_command("таймер 10м созвон", false).as_deref(),
+            Some("/timer 10м созвон")
+        );
+        assert_eq!(to_command("таймеры", false).as_deref(), Some("/timers"));
+        assert_eq!(
+            to_command("когда зашел 42", false).as_deref(),
+            Some("/joined 42")
+        );
+        assert_eq!(
+            to_command("репорт спам", false).as_deref(),
+            Some("/report спам")
+        );
+        assert_eq!(to_command("репорты", false).as_deref(), Some("/reports"));
+        assert_eq!(to_command("дежурный", false).as_deref(), Some("/duty"));
     }
 }
