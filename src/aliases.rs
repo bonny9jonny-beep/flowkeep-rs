@@ -166,14 +166,24 @@ pub fn to_command(text: &str, in_group: bool) -> Option<String> {
 const BANG_PHRASES: &[(&str, &str)] = &[
     ("модеры", "/mods"),
     ("модер лог", "/modlog"),
+    ("модер теги", "/modtags"),
     ("модер", "/modset"),
     ("повысить", "/modup"),
     ("понизить", "/moddown"),
     ("снять вышедших", "/modclearleft"),
     ("снять всех", "/modclear"),
     ("снимаю полномочия", "/modresign"),
+    ("снять все варны", "/warnclearall"),
+    ("снять варны", "/warnclear"),
     ("снять", "/modunset"),
     ("кто назначил", "/modassigned"),
+    ("варны лимит", "/warnlimit"),
+    ("варны период", "/warnperiod"),
+    ("муты", "/mutes"),
+    ("проверить мут", "/muticheck"),
+    ("мут период", "/muteperiod"),
+    ("бан период", "/ban"),
+    ("причина", "/reason"),
     ("доступ команд", "/acl"),
     ("дк", "/acl"),
     ("мой доступ команд", "/myacl"),
@@ -236,6 +246,47 @@ mod tests {
     }
 
     #[test]
+    fn bang_phrases_resolve_to_punishment_commands() {
+        assert_eq!(
+            to_command("!снять варны 2 42", false).as_deref(),
+            Some("/warnclear 2 42")
+        );
+        assert_eq!(
+            to_command("!снять все варны 42", false).as_deref(),
+            Some("/warnclearall 42")
+        );
+        assert_eq!(
+            to_command("!варны лимит 5", false).as_deref(),
+            Some("/warnlimit 5")
+        );
+        assert_eq!(
+            to_command("!варны период 7д", false).as_deref(),
+            Some("/warnperiod 7д")
+        );
+        assert_eq!(to_command("!муты", false).as_deref(), Some("/mutes"));
+        assert_eq!(
+            to_command("!проверить мут 42", false).as_deref(),
+            Some("/muticheck 42")
+        );
+        assert_eq!(
+            to_command("!мут период 2ч", false).as_deref(),
+            Some("/muteperiod 2ч")
+        );
+        assert_eq!(
+            to_command("!бан период 2д 42", false).as_deref(),
+            Some("/ban 2д 42")
+        );
+        assert_eq!(
+            to_command("!причина 42", false).as_deref(),
+            Some("/reason 42")
+        );
+        assert_eq!(
+            to_command("!модер теги +", false).as_deref(),
+            Some("/modtags +")
+        );
+    }
+
+    #[test]
     fn longer_phrases_win_over_shorter_ones() {
         assert_eq!(to_command("!снять 42", false).as_deref(), Some("/modunset 42"));
         assert_eq!(
@@ -244,5 +295,13 @@ mod tests {
         );
         assert_eq!(to_command("!модеры", false).as_deref(), Some("/mods"));
         assert_eq!(to_command("!дк погода 2", false).as_deref(), Some("/acl погода 2"));
+        assert_eq!(
+            to_command("!снять все варны 42", false).as_deref(),
+            Some("/warnclearall 42")
+        );
+        assert_eq!(
+            to_command("!модер теги +", false).as_deref(),
+            Some("/modtags +")
+        );
     }
 }
