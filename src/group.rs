@@ -94,7 +94,7 @@ pub async fn handle_message(tg: &TgClient, state: &AppState, msg: Message) -> Re
     let (Some(from), Some(text)) = (msg.from.as_ref(), msg.text.as_deref()) else {
         return Ok(());
     };
-    // В группе команда работает только с именем бота: «FlowKeep, погода Москва».
+    // В группе команда работает только с именем бота: «Крабик, погода Москва».
     let aliased = aliases::to_command(text, true);
     let text = aliased.as_deref().unwrap_or(text);
 
