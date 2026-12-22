@@ -246,7 +246,7 @@ fn panel(s: &Settings) -> (String, Value) {
     } else {
         "выкл".to_string()
     };
-    let text = "<b>🛡 Антиспам FlowKeep</b>\n\nНажмите кнопку, чтобы включить или выключить фильтр. Администраторы группы фильтрам не подчиняются.\n\nСлова: <code>/addword</code>, <code>/delword</code>, <code>/words</code>\nНаказания: ответьте на сообщение командой <code>/mute</code>, <code>/ban</code>, <code>/kick</code> или <code>/warn</code>.".to_string();
+    let text = "<b>🛡 Антиспам Крабика</b>\n\nНажмите кнопку, чтобы включить или выключить фильтр. Администраторы группы фильтрам не подчиняются.\n\nСлова: <code>/addword</code>, <code>/delword</code>, <code>/words</code>\nНаказания: ответьте на сообщение командой <code>/mute</code>, <code>/ban</code>, <code>/kick</code> или <code>/warn</code>.".to_string();
     let markup = json!({ "inline_keyboard": [
         [
             { "text": format!("{} Ссылки", mark(s.links)), "callback_data": "as:links" },

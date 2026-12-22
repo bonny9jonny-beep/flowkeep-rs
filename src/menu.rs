@@ -30,7 +30,7 @@ const CAPTION_SAFE_LEN: usize = 1000;
 const MAIN_TEXT: &str = "🏠 <b>Главное меню</b>\nВыберите раздел.";
 const COMMANDS_TEXT: &str = "📋 <b>Список команд</b>\nВыберите раздел:";
 const SHOP_TEXT: &str = "🏘 <b>Дома</b>\nНажмите кнопку, чтобы купить.";
-const APP_TEXT: &str = "📱 <b>FlowKeep в приложении</b>\nИгры, инструменты и список команд. Откройте кнопкой ниже.";
+const APP_TEXT: &str = "📱 <b>Крабик в приложении</b>\nИгры, инструменты и список команд. Откройте кнопкой ниже.";
 const AUTO_TEXT: &str = "💤 <b>Автоответчик</b>\n\n\
 Включить или выключить: <code>/toggle_autoreply</code>.\n\n\
 С Premium доступен лимит спама до 60 сообщений.";
@@ -124,7 +124,7 @@ fn profile_markup() -> Value {
 }
 
 fn planned_card(title: &str, items: &str) -> String {
-    format!("{title}\n\n{items}\n\n<b>Статус:</b> в плане. Эта функция ещё не подключена к FlowKeep.")
+    format!("{title}\n\n{items}\n\n<b>Статус:</b> в плане. Эта функция ещё не подключена к Крабику.")
 }
 
 fn shop_rows() -> Vec<Vec<Value>> {

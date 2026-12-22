@@ -4,7 +4,7 @@ use anyhow::Result;
 
 use crate::telegram::TgClient;
 
-const SETUP: &str = "🛠 <b>Как настроить FlowKeep в группе</b>\n\
+const SETUP: &str = "🛠 <b>Как настроить Крабика в группе</b>\n\
 \n\
 1. Добавьте бота в группу.\n\
 2. Сделайте его администратором с правами «Удалять сообщения» и «Блокировать пользователей».\n\
@@ -12,11 +12,11 @@ const SETUP: &str = "🛠 <b>Как настроить FlowKeep в группе<
 4. В группе напишите <code>/antispam</code> и включите нужные фильтры кнопками.\n\
 5. Наказания: ответьте на сообщение нарушителя командой <code>/mute 10м</code>, <code>/ban</code>, <code>/kick</code> или <code>/warn</code>. Работают только у администраторов.\n\
 6. Игры на двоих: <code>/ttt</code> (крестики-нолики) и <code>/checkers</code> (шашки).\n\
-7. Текстом: «FlowKeep, погода Москва», «FlowKeep баланс».\n\
+7. Текстом: «Крабик, погода Москва», «Крабик баланс».\n\
 \n\
 Все команды группы: <code>/help</code>";
 
-const GROUP_HELP: &str = "📋 <b>Команды FlowKeep в группе</b>\n\
+const GROUP_HELP: &str = "📋 <b>Команды Крабика в группе</b>\n\
 \n\
 <b>Для всех</b>\n\
 <code>/menu</code>, <code>/balance</code>, <code>/daily</code>, <code>/pay</code>, <code>/shop</code>, <code>/buy</code>, <code>/houses</code>, <code>/marry</code>, <code>/spouse</code>, <code>/divorce</code>, <code>/time</code>, <code>/weather</code>, <code>/dice</code>, <code>/coin</code>, <code>/8ball</code>, <code>/rate</code>, <code>/love</code>, <code>/ttt</code>, <code>/checkers</code>\n\
@@ -28,9 +28,9 @@ const GROUP_HELP: &str = "📋 <b>Команды FlowKeep в группе</b>\n\
 \n\
 Время в наказаниях: 10м, 2ч, 3д, 1н или навсегда.\n\
 \n\
-Текстом: «FlowKeep, погода Москва». Как настроить: <code>/setup</code>";
+Текстом: «Крабик, погода Москва». Как настроить: <code>/setup</code>";
 
-const CURRENCY: &str = "🍫 <b>Шоколадки золотые</b> — внутренняя валюта FlowKeep.\n\
+const CURRENCY: &str = "🍫 <b>Шоколадки</b> — внутренняя валюта Крабика.\n\
 \n\
 <b>Как получить</b>\n\
 • <code>/daily</code> каждый день, с премиумом вдвое больше\n\
