@@ -522,6 +522,30 @@ impl TgClient {
         Ok(())
     }
 
+    /// Создать ссылку-приглашение; creates_join_request — вступление по заявкам.
+    pub async fn create_invite_link(&self, chat_id: i64, creates_join_request: bool) -> Result<String> {
+        let v: Value = self
+            .call(
+                "createChatInviteLink",
+                &json!({ "chat_id": chat_id, "creates_join_request": creates_join_request }),
+            )
+            .await?;
+        Ok(v.get("invite_link")
+            .and_then(|s| s.as_str())
+            .unwrap_or("")
+            .to_string())
+    }
+
+    /// Отозвать ссылку-приглашение.
+    pub async fn revoke_invite_link(&self, chat_id: i64, link: &str) -> Result<()> {
+        self.call::<Value>(
+            "revokeChatInviteLink",
+            &json!({ "chat_id": chat_id, "invite_link": link }),
+        )
+        .await?;
+        Ok(())
+    }
+
     /// Статус участника: creator, administrator, member, restricted, left, kicked.
     pub async fn chat_member_status(&self, chat_id: i64, user_id: i64) -> Result<String> {
         let v: Value = self

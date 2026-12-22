@@ -134,6 +134,112 @@ pub async fn list_words(db: &Db, chat: i64) -> Result<Vec<String>> {
     Ok(words)
 }
 
+/// Домен из URL в нижнем регистре: без схемы, пути и credentials. None — не URL.
+fn url_domain(url: &str) -> Option<String> {
+    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("").trim();
+    let host = host.rsplit('@').next().unwrap_or(host).to_lowercase();
+    if host.contains('.') && !host.starts_with('.') {
+        Some(host)
+    } else {
+        None
+    }
+}
+
+/// Нормализует аргумент команды в домен: принимает URL или plain domain.
+pub fn normalize_domain(arg: &str) -> Option<String> {
+    url_domain(arg.trim())
+}
+
+/// true — домен совпадает с записью списка или является её поддоменом.
+fn domain_matches(domain: &str, listed: &str) -> bool {
+    domain == listed || domain.ends_with(&format!(".{listed}"))
+}
+
+fn domains_table(whitelist: bool) -> &'static str {
+    if whitelist {
+        "group_link_whitelist"
+    } else {
+        "group_link_blacklist"
+    }
+}
+
+pub async fn list_domains(db: &Db, chat: i64, whitelist: bool) -> Result<Vec<String>> {
+    let sql = format!("SELECT domain FROM {} WHERE chat_id = ? ORDER BY domain", domains_table(whitelist));
+    let domains: Vec<String> = sqlx::query_scalar(&sql).bind(chat).fetch_all(db).await?;
+    Ok(domains)
+}
+
+pub async fn add_domain(db: &Db, chat: i64, domain: &str, whitelist: bool) -> Result<()> {
+    let sql = format!(
+        "INSERT INTO {} (chat_id, domain) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        domains_table(whitelist)
+    );
+    sqlx::query(&sql).bind(chat).bind(domain).execute(db).await?;
+    Ok(())
+}
+
+pub async fn del_domain(db: &Db, chat: i64, domain: &str, whitelist: bool) -> Result<bool> {
+    let sql = format!("DELETE FROM {} WHERE chat_id = ? AND domain = ?", domains_table(whitelist));
+    let res = sqlx::query(&sql).bind(chat).bind(domain).execute(db).await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Команды фильтра ссылок: /blkadd, /blkdel, /blklist, /allow, /unallow.
+pub async fn domains_command(
+    tg: &TgClient,
+    state: &AppState,
+    chat: i64,
+    command: &str,
+    args: &str,
+) -> Result<()> {
+    let whitelist = matches!(command, "/allow" | "/unallow");
+    let list_name = if whitelist {
+        "белый список ссылок"
+    } else {
+        "чёрный список доменов"
+    };
+    let args = args.trim();
+    if command == "/blklist" || args.is_empty() {
+        let blocked = list_domains(&state.db, chat, false).await?;
+        let allowed = list_domains(&state.db, chat, true).await?;
+        let blocked_text = if blocked.is_empty() {
+            "пуст".to_string()
+        } else {
+            blocked.join(", ")
+        };
+        let allowed_text = if allowed.is_empty() {
+            "пуст".to_string()
+        } else {
+            allowed.join(", ")
+        };
+        tg.send_message(
+            chat,
+            &format!("🚫 Чёрный список доменов: {blocked_text}\n✅ Белый список: {allowed_text}"),
+            None,
+        )
+        .await?;
+        return Ok(());
+    }
+    let Some(domain) = normalize_domain(args) else {
+        tg.send_message(chat, "Укажите домен или ссылку, например: +Сайты example.com", None)
+            .await?;
+        return Ok(());
+    };
+    if matches!(command, "/blkadd" | "/allow") {
+        add_domain(&state.db, chat, &domain, whitelist).await?;
+        tg.send_message(chat, &format!("✅ {domain} добавлен в {list_name}."), None)
+            .await?;
+    } else if del_domain(&state.db, chat, &domain, whitelist).await? {
+        tg.send_message(chat, &format!("✅ {domain} удалён из {list_name}."), None)
+            .await?;
+    } else {
+        tg.send_message(chat, &format!("Такого домена нет в {list_name}."), None)
+            .await?;
+    }
+    Ok(())
+}
+
 /// Администратор или создатель группы. Ответ кэшируется на минуту.
 pub async fn is_admin(tg: &TgClient, rt: &Runtime, chat: i64, user: i64) -> Result<bool> {
     let now = now_secs();
@@ -176,12 +282,14 @@ pub async fn check(tg: &TgClient, state: &AppState, msg: &Message) -> Result<boo
     let chat = msg.chat.id;
     let settings = load_settings(&state.db, chat).await?;
     let words = list_words(&state.db, chat).await?;
+    let blocked_domains = list_domains(&state.db, chat, false).await?;
     let active = settings.links
         || settings.forwards
         || settings.stickers
         || settings.voice
         || settings.flood_limit > 0
-        || !words.is_empty();
+        || !words.is_empty()
+        || !blocked_domains.is_empty();
     if !active {
         return Ok(false);
     }
@@ -203,11 +311,28 @@ pub async fn check(tg: &TgClient, state: &AppState, msg: &Message) -> Result<boo
         .any(|e| e.kind == "url" || e.kind == "text_link");
     let bad_word = !text_lower.is_empty() && words.iter().any(|w| text_lower.contains(w.as_str()));
 
+    // Фильтр конкретных доменов: чёрный список с исключениями из белого списка.
+    let mut bad_domain = false;
+    if !blocked_domains.is_empty() {
+        let whitelist = list_domains(&state.db, chat, true).await?;
+        let domains: Vec<String> = msg
+            .entities
+            .iter()
+            .chain(msg.caption_entities.iter())
+            .filter_map(|e| e.url.as_deref().and_then(url_domain))
+            .collect();
+        bad_domain = domains.iter().any(|domain| {
+            blocked_domains.iter().any(|d| domain_matches(domain, d))
+                && !whitelist.iter().any(|d| domain_matches(domain, d))
+        });
+    }
+
     let violation = (settings.links && has_link)
         || (settings.forwards && msg.forward_origin.is_some())
         || (settings.stickers && msg.sticker.is_some())
         || (settings.voice && msg.voice.is_some())
-        || bad_word;
+        || bad_word
+        || bad_domain;
     if violation {
         let _ = tg.delete_message(chat, msg.message_id).await;
         return Ok(true);

@@ -280,6 +280,7 @@ pub async fn handle_command(
         command,
         "/mute" | "/unmute" | "/ban" | "/unban" | "/kick" | "/kicksilent" | "/warn" | "/antispam"
             | "/addword" | "/delword" | "/words" | "/purge" | "/delmsg" | "/mutes" | "/muticheck"
+            | "/blkadd" | "/blkdel" | "/blklist" | "/allow" | "/unallow"
     );
     if !known {
         return Ok(false);
@@ -345,6 +346,10 @@ pub async fn handle_command(
                 format!("Слова в чёрном списке:\n{}", words.join(", "))
             };
             tg.send_message(chat, &text, None).await?;
+        }
+
+        "/blkadd" | "/blkdel" | "/blklist" | "/allow" | "/unallow" => {
+            antispam::domains_command(tg, state, chat, command, args).await?;
         }
 
         "/purge" => purge(tg, msg, chat, args).await?,
