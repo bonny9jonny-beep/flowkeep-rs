@@ -66,7 +66,8 @@ pub async fn handle_command(
     if !matches!(
         command,
         "/pin" | "/unpin" | "/rules" | "/setrules" | "/welcome" | "/setwelcome"
-            | "/notes" | "/note" | "/setnote" | "/delnote"
+            | "/notes" | "/note" | "/setnote" | "/delnote" | "/joinlink" | "/unjoinlink"
+            | "/chatlink"
     ) {
         return Ok(false);
     }
@@ -78,7 +79,8 @@ pub async fn handle_command(
 
     let needs_mod = matches!(
         command,
-        "/pin" | "/unpin" | "/setrules" | "/setwelcome" | "/setnote" | "/delnote"
+        "/pin" | "/unpin" | "/setrules" | "/setwelcome" | "/setnote" | "/delnote" | "/joinlink"
+            | "/unjoinlink"
     );
     if needs_mod && ranks::effective_rank(tg, state, chat, from.id).await.unwrap_or(0) < 1 {
         tg.send_message(chat, "Эта команда только для модераторов группы.", None).await?;
@@ -127,6 +129,65 @@ pub async fn handle_command(
                 set_text(&state.db, chat, "welcome", args).await?;
                 tg.send_message(chat, "Приветствие сохранено.", None).await?;
             }
+        }
+        "/joinlink" => {
+            let link = tg.create_invite_link(chat, true).await?;
+            if link.is_empty() {
+                tg.send_message(
+                    chat,
+                    "Не удалось создать ссылку. Дайте боту право приглашать участников.",
+                    None,
+                )
+                .await?;
+            } else {
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0);
+                sqlx::query("INSERT OR REPLACE INTO group_invite_links (chat_id, link, created_at) VALUES (?, ?, ?)")
+                    .bind(chat)
+                    .bind(&link)
+                    .bind(now)
+                    .execute(&state.db)
+                    .await?;
+                tg.send_rich(chat, &format!("✅ Чат-ссылка по заявкам создана:\n{link}"), None)
+                    .await?;
+            }
+        }
+        "/unjoinlink" => {
+            let link: Option<String> =
+                sqlx::query_scalar("SELECT link FROM group_invite_links WHERE chat_id = ?")
+                    .bind(chat)
+                    .fetch_optional(&state.db)
+                    .await?;
+            match link {
+                Some(link) => {
+                    let _ = tg.revoke_invite_link(chat, &link).await;
+                    sqlx::query("DELETE FROM group_invite_links WHERE chat_id = ?")
+                        .bind(chat)
+                        .execute(&state.db)
+                        .await?;
+                    tg.send_message(chat, "✅ Ссылка по заявкам отозвана.", None).await?;
+                }
+                None => {
+                    tg.send_message(
+                        chat,
+                        "Ссылки по заявкам нет. Создать: +Чат ссылка по заявкам",
+                        None,
+                    )
+                    .await?;
+                }
+            }
+        }
+        "/chatlink" => {
+            let link: Option<String> =
+                sqlx::query_scalar("SELECT link FROM group_invite_links WHERE chat_id = ?")
+                    .bind(chat)
+                    .fetch_optional(&state.db)
+                    .await?;
+            let text = link
+                .unwrap_or_else(|| "Чат-ссылки по заявкам нет. Создать: +Чат ссылка по заявкам".to_string());
+            tg.send_message(chat, &text, None).await?;
         }
         "/notes" => {
             let names: Vec<(String,)> = sqlx::query_as("SELECT name FROM group_notes WHERE chat_id = ? ORDER BY name")

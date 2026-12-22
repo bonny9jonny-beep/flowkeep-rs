@@ -23,6 +23,7 @@ const PHRASES: &[(&str, &str)] = &[
     ("ставки", "/bets"),
     ("свадьба", "/wedding"),
     ("антиспам", "/antispam"),
+    ("чат-ссылка", "/chatlink"),
     ("разбан", "/unban"),
     ("размут", "/unmute"),
     ("бан", "/ban"),
@@ -191,6 +192,8 @@ const BANG_PHRASES: &[(&str, &str)] = &[
     ("мут период", "/muteperiod"),
     ("бан период", "/ban"),
     ("причина", "/reason"),
+    ("разрешить ссылку", "/allow"),
+    ("удалить ссылку", "/unallow"),
     ("доступ команд", "/acl"),
     ("дк", "/acl"),
     ("мой доступ команд", "/myacl"),
@@ -207,6 +210,16 @@ const SIGNED_PHRASES: &[(char, &str, &str)] = &[
     ('-', "дк", "/acl_off"),
     ('+', "лдк", "/exc_add"),
     ('-', "лдк", "/exc_del"),
+    ('+', "сайты", "/blkadd"),
+    ('-', "сайты", "/blkdel"),
+    ('+', "чат ссылка по заявкам", "/joinlink"),
+    ('-', "чат ссылка", "/unjoinlink"),
+    ('+', "чаты", "/fchats_on"),
+    ('-', "чаты", "/fchats_off"),
+    ('+', "теги", "/ftags_on"),
+    ('-', "теги", "/ftags_off"),
+    ('+', "боты", "/fbots_on"),
+    ('-', "боты", "/fbots_off"),
 ];
 
 fn match_phrase(rest: &str) -> Option<String> {
@@ -344,5 +357,41 @@ mod tests {
             to_command("!модер теги +", false).as_deref(),
             Some("/modtags +")
         );
+    }
+
+    #[test]
+    fn signed_and_bang_phrases_resolve_to_chat_settings() {
+        assert_eq!(
+            to_command("+Сайты example.com", false).as_deref(),
+            Some("/blkadd example.com")
+        );
+        assert_eq!(
+            to_command("-Сайты example.com", false).as_deref(),
+            Some("/blkdel example.com")
+        );
+        assert_eq!(
+            to_command("+Чат ссылка по заявкам", false).as_deref(),
+            Some("/joinlink")
+        );
+        assert_eq!(
+            to_command("-Чат ссылка", false).as_deref(),
+            Some("/unjoinlink")
+        );
+        assert_eq!(
+            to_command("!Разрешить ссылку https://example.com/page", false).as_deref(),
+            Some("/allow https://example.com/page")
+        );
+        assert_eq!(to_command("чат-ссылка", false).as_deref(), Some("/chatlink"));
+        assert_eq!(to_command("+Чаты", false).as_deref(), Some("/fchats_on"));
+        assert_eq!(to_command("-Чаты", false).as_deref(), Some("/fchats_off"));
+        assert_eq!(to_command("+Теги", false).as_deref(), Some("/ftags_on"));
+        assert_eq!(to_command("-Теги", false).as_deref(), Some("/ftags_off"));
+        assert_eq!(to_command("+Боты", false).as_deref(), Some("/fbots_on"));
+        assert_eq!(to_command("-Боты", false).as_deref(), Some("/fbots_off"));
+        assert_eq!(
+            to_command("+Модер 2 42", false).as_deref(),
+            Some("/modset 2 42")
+        );
+        assert_eq!(to_command("-Смс 10", false).as_deref(), Some("/delmsg 10"));
     }
 }
