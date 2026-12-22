@@ -7,11 +7,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 
-use crate::{antispam, db::Db, ranks, telegram::{Message, TgClient}, AppState};
+use crate::{antispam, db::Db, ranks, telegram::{Message, TgClient}, warns, AppState};
 
-const WARN_LIMIT: i64 = 3;
+/// Автоматический мут на сутки при достижении лимита варнов.
 const WARN_MUTE_SECS: i64 = 86_400;
-const DEFAULT_MUTE_SECS: i64 = 3_600;
 
 fn now_secs() -> i64 {
     SystemTime::now()
@@ -29,7 +28,7 @@ pub(crate) fn mention(id: i64, name: Option<&str>) -> String {
 }
 
 /// «10м» → 600, «2ч» → 7200, «навсегда» → 0. None — не время.
-fn parse_duration(token: &str) -> Option<i64> {
+pub(crate) fn parse_duration(token: &str) -> Option<i64> {
     let t = token.trim().to_lowercase();
     if t == "навсегда" || t == "forever" {
         return Some(0);
@@ -78,7 +77,7 @@ fn plural<'a>(n: i64, forms: [&'a str; 3]) -> &'a str {
 }
 
 /// Срок для текста: «навсегда», «на 2 дня», «на 3 ч», «на 10 мин».
-fn human(secs: i64) -> String {
+pub(crate) fn human(secs: i64) -> String {
     if secs == 0 {
         "навсегда".to_string()
     } else if secs % 86_400 == 0 {
@@ -127,13 +126,34 @@ pub(crate) fn resolve_target(msg: &Message, args: &str) -> Option<(i64, Option<S
     Some((id, None, parts.next().unwrap_or("").trim().to_string()))
 }
 
-async fn add_warn(db: &Db, chat: i64, user: i64) -> Result<i64> {
+async fn add_warn(db: &Db, chat: i64, user: i64, period_secs: i64) -> Result<i64> {
+    let now = now_secs();
+    if period_secs > 0 {
+        // Варны истекают: если с прошлого предупреждения прошёл период, счётчик стартует заново.
+        let last: Option<i64> = sqlx::query_scalar(
+            "SELECT last_warn_at FROM group_warns WHERE chat_id = ? AND user_id = ?",
+        )
+        .bind(chat)
+        .bind(user)
+        .fetch_optional(db)
+        .await?;
+        if let Some(last) = last {
+            if now - last > period_secs {
+                sqlx::query("UPDATE group_warns SET count = 0 WHERE chat_id = ? AND user_id = ?")
+                    .bind(chat)
+                    .bind(user)
+                    .execute(db)
+                    .await?;
+            }
+        }
+    }
     sqlx::query(
-        "INSERT INTO group_warns (chat_id, user_id, count) VALUES (?, ?, 1)
-         ON CONFLICT(chat_id, user_id) DO UPDATE SET count = count + 1",
+        "INSERT INTO group_warns (chat_id, user_id, count, last_warn_at) VALUES (?, ?, 1, ?)
+         ON CONFLICT(chat_id, user_id) DO UPDATE SET count = count + 1, last_warn_at = excluded.last_warn_at",
     )
     .bind(chat)
     .bind(user)
+    .bind(now)
     .execute(db)
     .await?;
     let count: i64 = sqlx::query_scalar("SELECT count FROM group_warns WHERE chat_id = ? AND user_id = ?")
@@ -229,7 +249,7 @@ pub async fn handle_command(
     let known = matches!(
         command,
         "/mute" | "/unmute" | "/ban" | "/unban" | "/kick" | "/kicksilent" | "/warn" | "/antispam"
-            | "/addword" | "/delword" | "/words" | "/purge" | "/delmsg"
+            | "/addword" | "/delword" | "/words" | "/purge" | "/delmsg" | "/mutes" | "/muticheck"
     );
     if !known {
         return Ok(false);
@@ -241,7 +261,8 @@ pub async fn handle_command(
 
     let is_punish = matches!(
         command,
-        "/mute" | "/unmute" | "/ban" | "/unban" | "/kick" | "/kicksilent" | "/warn" | "/purge" | "/delmsg"
+        "/mute" | "/unmute" | "/ban" | "/unban" | "/kick" | "/kicksilent" | "/warn" | "/purge"
+            | "/delmsg" | "/mutes" | "/muticheck"
     );
     // Наказания доступны модераторам с рангом (админы Telegram имеют ранг 4).
     // Настройки группы — только администраторам Telegram.
@@ -298,6 +319,8 @@ pub async fn handle_command(
 
         "/purge" => purge(tg, msg, chat, args).await?,
         "/delmsg" => delete_last(tg, msg, chat, args).await?,
+        "/mutes" => show_mutes(tg, state, chat).await?,
+        "/muticheck" => check_mute(tg, state, msg, chat, args).await?,
         _ => punish(tg, state, msg, chat, from.id, command, args).await?,
     }
     Ok(true)
@@ -343,7 +366,27 @@ async fn punish(
 
     let who = mention(target, name.as_deref());
     let silent = command == "/kicksilent";
-    match act(tg, state, chat, command, target, &who, &rest).await {
+    // Причина может быть написана со следующей строки после команды.
+    let next_line_reason = msg
+        .text
+        .as_deref()
+        .and_then(|t| t.split_once('\n'))
+        .map(|(_, r)| r.trim())
+        .filter(|r| !r.is_empty())
+        .map(|r| r.to_string());
+    match act(
+        tg,
+        state,
+        chat,
+        command,
+        target,
+        &who,
+        &rest,
+        caller,
+        next_line_reason.as_deref(),
+    )
+    .await
+    {
         Ok(text) => {
             if silent {
                 // Тихий кик: убираем команду администратора, подтверждение не пишем.
@@ -372,29 +415,60 @@ async fn act(
     target: i64,
     who: &str,
     rest: &str,
+    caller: i64,
+    next_line: Option<&str>,
 ) -> Result<String> {
     let now = now_secs();
     match command {
         "/mute" => {
-            let (secs, reason) = split_duration(rest, DEFAULT_MUTE_SECS);
+            let settings = warns::mod_settings(&state.db, chat).await?;
+            let (secs, reason) = split_duration(rest, settings.default_mute_secs);
+            let reason = if reason.is_empty() {
+                next_line.unwrap_or("").to_string()
+            } else {
+                reason
+            };
             let until = if secs == 0 { 0 } else { now + secs };
             tg.restrict_member(chat, target, until, false).await?;
+            sqlx::query(
+                "INSERT OR REPLACE INTO group_mutes (chat_id, user_id, reason, moderator_id, until, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?)",
+            )
+            .bind(chat)
+            .bind(target)
+            .bind(&reason)
+            .bind(caller)
+            .bind(until)
+            .bind(now)
+            .execute(&state.db)
+            .await?;
             Ok(format!("🔇 {who} в муте {}.{}", human(secs), reason_text(&reason)))
         }
         "/unmute" => {
             tg.restrict_member(chat, target, 0, true).await?;
+            sqlx::query("DELETE FROM group_mutes WHERE chat_id = ? AND user_id = ?")
+                .bind(chat)
+                .bind(target)
+                .execute(&state.db)
+                .await?;
             Ok(format!("🔊 {who} снова может писать."))
         }
         "/ban" => {
             let (secs, reason) = split_duration(rest, 0);
+            let reason = if reason.is_empty() {
+                next_line.unwrap_or("").to_string()
+            } else {
+                reason
+            };
             let until = if secs == 0 { 0 } else { now + secs };
             tg.ban_member(chat, target, until).await?;
-            sqlx::query("INSERT OR REPLACE INTO group_bans (chat_id, user_id, name, reason, created_at) VALUES (?, ?, ?, ?, ?)")
+            sqlx::query("INSERT OR REPLACE INTO group_bans (chat_id, user_id, name, reason, created_at, moderator_id) VALUES (?, ?, ?, ?, ?, ?)")
                 .bind(chat)
                 .bind(target)
                 .bind(who.to_string())
-                .bind(reason.to_string())
+                .bind(&reason)
                 .bind(now)
+                .bind(caller)
                 .execute(&state.db)
                 .await?;
             Ok(format!("🚫 {who} забанен {}.{}", human(secs), reason_text(&reason)))
@@ -414,16 +488,142 @@ async fn act(
             Ok(format!("👢 {who} исключён из группы."))
         }
         _ => {
-            // /warn: на третьем предупреждении мут на сутки и сброс счётчика.
-            let count = add_warn(&state.db, chat, target).await?;
-            let reason = reason_text(rest.trim());
-            if count >= WARN_LIMIT {
-                reset_warns(&state.db, chat, target).await?;
-                tg.restrict_member(chat, target, now + WARN_MUTE_SECS, false).await?;
-                Ok(format!("⚠️ {who}: предупреждение {count} из {WARN_LIMIT}. Мут на сутки.{reason}"))
+            // /warn: при достижении лимита мут на сутки и сброс счётчика.
+            let settings = warns::mod_settings(&state.db, chat).await?;
+            let count = add_warn(&state.db, chat, target, settings.warn_period_secs).await?;
+            let raw_reason = rest.trim();
+            let raw_reason = if raw_reason.is_empty() {
+                next_line.unwrap_or("")
             } else {
-                Ok(format!("⚠️ {who}: предупреждение {count} из {WARN_LIMIT}.{reason}"))
+                raw_reason
+            };
+            let reason = reason_text(raw_reason);
+            if count >= settings.warn_limit {
+                reset_warns(&state.db, chat, target).await?;
+                let until = now + WARN_MUTE_SECS;
+                tg.restrict_member(chat, target, until, false).await?;
+                sqlx::query(
+                    "INSERT OR REPLACE INTO group_mutes (chat_id, user_id, reason, moderator_id, until, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?)",
+                )
+                .bind(chat)
+                .bind(target)
+                .bind("автоматический мут за предупреждения")
+                .bind(caller)
+                .bind(until)
+                .bind(now)
+                .execute(&state.db)
+                .await?;
+                Ok(format!(
+                    "⚠️ {who}: предупреждение {count} из {}. Мут на сутки.{reason}",
+                    settings.warn_limit
+                ))
+            } else {
+                Ok(format!(
+                    "⚠️ {who}: предупреждение {count} из {}.{reason}",
+                    settings.warn_limit
+                ))
             }
         }
     }
+}
+
+fn mod_text(show: bool, moderator: i64) -> String {
+    if show && moderator > 0 {
+        format!("; модер: {moderator}")
+    } else {
+        String::new()
+    }
+}
+
+/// /mutes: активные муты, поставленные ботом.
+async fn show_mutes(tg: &TgClient, state: &AppState, chat: i64) -> Result<()> {
+    let now = now_secs();
+    let rows: Vec<(i64, String, i64, i64)> = sqlx::query_as(
+        "SELECT user_id, reason, until, moderator_id FROM group_mutes
+         WHERE chat_id = ? AND (until = 0 OR until > ?) ORDER BY created_at DESC",
+    )
+    .bind(chat)
+    .bind(now)
+    .fetch_all(&state.db)
+    .await?;
+    let settings = warns::mod_settings(&state.db, chat).await?;
+    let text = if rows.is_empty() {
+        "Активных мутов от бота нет.".to_string()
+    } else {
+        let mut lines = vec!["🔇 <b>Активные муты</b>".to_string()];
+        for (user, reason, until, moderator) in rows {
+            let term = if until == 0 {
+                "навсегда".to_string()
+            } else {
+                human(until - now)
+            };
+            let reason = if reason.is_empty() {
+                "без причины".to_string()
+            } else {
+                esc(&reason)
+            };
+            lines.push(format!(
+                "• <a href=\"tg://user?id={user}\">участник</a> — {term}; причина: {reason}{}",
+                mod_text(settings.show_mod_ids, moderator)
+            ));
+        }
+        lines.join("\n")
+    };
+    tg.send_rich(chat, &text, None).await?;
+    Ok(())
+}
+
+/// /muticheck {ссылка}: статус мута участника.
+async fn check_mute(
+    tg: &TgClient,
+    state: &AppState,
+    msg: &Message,
+    chat: i64,
+    args: &str,
+) -> Result<()> {
+    let Some((target, name, _)) = resolve_target(msg, args) else {
+        tg.send_message(chat, "Ответьте на сообщение участника или укажите его id.", None)
+            .await?;
+        return Ok(());
+    };
+    let now = now_secs();
+    let row: Option<(String, i64, i64)> = sqlx::query_as(
+        "SELECT reason, until, moderator_id FROM group_mutes WHERE chat_id = ? AND user_id = ?",
+    )
+    .bind(chat)
+    .bind(target)
+    .fetch_optional(&state.db)
+    .await?;
+    let settings = warns::mod_settings(&state.db, chat).await?;
+    let who = mention(target, name.as_deref());
+    let active = row.filter(|(_, until, _)| *until == 0 || *until > now);
+    let text = match active {
+        Some((reason, 0, moderator)) => {
+            let reason = if reason.is_empty() {
+                "без причины".to_string()
+            } else {
+                esc(&reason)
+            };
+            format!(
+                "🔇 {who} в муте навсегда. Причина: {reason}{}",
+                mod_text(settings.show_mod_ids, moderator)
+            )
+        }
+        Some((reason, until, moderator)) => {
+            let reason = if reason.is_empty() {
+                "без причины".to_string()
+            } else {
+                esc(&reason)
+            };
+            format!(
+                "🔇 {who} в муте ({}). Причина: {reason}{}",
+                human(until - now),
+                mod_text(settings.show_mod_ids, moderator)
+            )
+        }
+        None => format!("✅ У {who} нет активного мута от бота."),
+    };
+    tg.send_rich(chat, &text, None).await?;
+    Ok(())
 }
