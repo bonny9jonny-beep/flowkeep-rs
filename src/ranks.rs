@@ -5,10 +5,15 @@
 //! Команды (работают ответом на сообщение или по id):
 //! +Модер [1–4] {ссылка}, !Повысить [ранг] {ссылка}, !Понизить {ссылка},
 //! !Снять {ссылка}, !Модеры.
+//! Ещё: !Модер лог, !Кто назначил {ссылка}, !Снимаю полномочия,
+//! Снять вышедших, !Снять всех (очистка состава — только администраторы Telegram).
+
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 
 use crate::{
+    antispam,
     moderation::{mention, resolve_target},
     telegram::{Message, TgClient},
     AppState,
@@ -76,13 +81,35 @@ pub async fn handle_command(
     command: &str,
     args: &str,
 ) -> Result<bool> {
-    if !matches!(command, "/modset" | "/modup" | "/moddown" | "/modunset" | "/mods") {
+    if !matches!(
+        command,
+        "/modset" | "/modup" | "/moddown" | "/modunset" | "/mods" | "/modlog" | "/modassigned"
+            | "/modresign" | "/modclear" | "/modclearleft"
+    ) {
         return Ok(false);
     }
     let Some(from) = msg.from.as_ref() else {
         return Ok(true);
     };
     let chat = msg.chat.id;
+
+    if command == "/modresign" {
+        resign(tg, state, chat, from.id).await?;
+        return Ok(true);
+    }
+    if matches!(command, "/modclear" | "/modclearleft") {
+        if !antispam::is_admin(tg, &state.antispam, chat, from.id).await.unwrap_or(false) {
+            tg.send_message(chat, "Эта команда только для администраторов группы.", None)
+                .await?;
+            return Ok(true);
+        }
+        if command == "/modclear" {
+            clear_all(tg, state, chat, from.id).await?;
+        } else {
+            clear_left(tg, state, chat, from.id).await?;
+        }
+        return Ok(true);
+    }
 
     let caller_rank = effective_rank(tg, state, chat, from.id).await?;
     if caller_rank < 1 {
@@ -92,6 +119,25 @@ pub async fn handle_command(
 
     if command == "/mods" {
         list(tg, state, chat).await?;
+        return Ok(true);
+    }
+
+    if command == "/modlog" {
+        show_log(tg, state, chat).await?;
+        return Ok(true);
+    }
+
+    if command == "/modassigned" {
+        let Some((target, name, _)) = resolve_target(msg, args) else {
+            tg.send_message(
+                chat,
+                "Ответьте на сообщение участника или укажите его id. Например: !кто назначил 123456789",
+                None,
+            )
+            .await?;
+            return Ok(true);
+        };
+        show_assigned(tg, state, chat, target, name.as_deref()).await?;
         return Ok(true);
     }
 
@@ -156,6 +202,13 @@ pub async fn handle_command(
     }
 
     store_rank(state, chat, target, new_rank).await?;
+    let action = match command {
+        "/modset" => "set",
+        "/modup" => "up",
+        "/moddown" => "down",
+        _ => "unset",
+    };
+    log_change(state, chat, target, from.id, action, new_rank).await?;
     let who = mention(target, name.as_deref());
     let text = if new_rank == 0 {
         format!("🔻 {who} больше не модератор.")
@@ -188,5 +241,198 @@ async fn list(tg: &TgClient, state: &AppState, chat: i64) -> Result<()> {
     }
     lines.push("Создатель — ранг 5, администраторы Telegram — 4.".to_string());
     tg.send_rich(chat, &lines.join("\n"), None).await?;
+    Ok(())
+}
+
+fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn user_link(id: i64) -> String {
+    format!("<a href=\"tg://user?id={id}\">{id}</a>")
+}
+
+async fn log_change(
+    state: &AppState,
+    chat: i64,
+    user: i64,
+    actor: i64,
+    action: &str,
+    rank: i64,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO group_mod_log (chat_id, user_id, actor_id, action, rank, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(chat)
+    .bind(user)
+    .bind(actor)
+    .bind(action)
+    .bind(rank)
+    .bind(now_secs())
+    .execute(&state.db)
+    .await?;
+    Ok(())
+}
+
+fn action_label(action: &str) -> &'static str {
+    match action {
+        "set" => "назначил ранг",
+        "up" => "повысил ранг",
+        "down" => "понизил ранг",
+        "unset" => "снял ранг",
+        "clear" => "снял ранг у всех модераторов",
+        "clearleft" => "снял ранг у вышедшего",
+        "resign" => "снял с себя полномочия",
+        _ => "изменил ранг",
+    }
+}
+
+/// !Снимаю полномочия: участник сам сдаёт назначенный ботом ранг.
+async fn resign(tg: &TgClient, state: &AppState, chat: i64, user: i64) -> Result<()> {
+    let stored = stored_rank(state, chat, user).await?;
+    if stored == 0 {
+        tg.send_message(
+            chat,
+            "У вас нет ранга, назначенного ботом. Ранг создателя или администратора Telegram снимается в настройках группы.",
+            None,
+        )
+        .await?;
+        return Ok(());
+    }
+    store_rank(state, chat, user, 0).await?;
+    log_change(state, chat, user, user, "resign", 0).await?;
+    tg.send_message(chat, "✅ Вы сняли с себя полномочия модератора.", None)
+        .await?;
+    Ok(())
+}
+
+/// !Снять всех: чистка всего списка модераторов группы.
+async fn clear_all(tg: &TgClient, state: &AppState, chat: i64, actor: i64) -> Result<()> {
+    let users: Vec<i64> = sqlx::query_scalar("SELECT user_id FROM group_ranks WHERE chat_id = ?")
+        .bind(chat)
+        .fetch_all(&state.db)
+        .await?;
+    for user in &users {
+        store_rank(state, chat, *user, 0).await?;
+        log_change(state, chat, *user, actor, "clear", 0).await?;
+    }
+    tg.send_message(
+        chat,
+        &format!("✅ Снят ранг у {} модераторов.", users.len()),
+        None,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Снять вышедших: убирает ранг у участников, которые покинули группу.
+async fn clear_left(tg: &TgClient, state: &AppState, chat: i64, actor: i64) -> Result<()> {
+    let users: Vec<i64> = sqlx::query_scalar("SELECT user_id FROM group_ranks WHERE chat_id = ?")
+        .bind(chat)
+        .fetch_all(&state.db)
+        .await?;
+    let mut removed = 0;
+    for user in &users {
+        let status = tg.chat_member_status(chat, *user).await.unwrap_or_default();
+        if status == "left" || status == "kicked" {
+            store_rank(state, chat, *user, 0).await?;
+            log_change(state, chat, *user, actor, "clearleft", 0).await?;
+            removed += 1;
+        }
+    }
+    tg.send_message(
+        chat,
+        &format!(
+            "✅ Проверено модераторов: {}. Снят ранг у {} вышедших.",
+            users.len(),
+            removed
+        ),
+        None,
+    )
+    .await?;
+    Ok(())
+}
+
+/// !Модер лог: последние изменения рангов с указанием исполнителя.
+async fn show_log(tg: &TgClient, state: &AppState, chat: i64) -> Result<()> {
+    let rows: Vec<(i64, i64, String, i64, i64)> = sqlx::query_as(
+        "SELECT user_id, actor_id, action, rank, created_at FROM group_mod_log
+         WHERE chat_id = ? ORDER BY id DESC LIMIT 20",
+    )
+    .bind(chat)
+    .fetch_all(&state.db)
+    .await?;
+    if rows.is_empty() {
+        tg.send_message(
+            chat,
+            "Журнал рангов пуст. Назначения появятся здесь после выхода этой версии.",
+            None,
+        )
+        .await?;
+        return Ok(());
+    }
+    let mut lines = vec!["📜 Журнал изменений рангов:".to_string()];
+    for (user, actor, action, rank, ts) in rows {
+        let when = chrono::DateTime::from_timestamp(ts, 0)
+            .map(|d| d.format("%d.%m %H:%M").to_string())
+            .unwrap_or_default();
+        let rank_text = if rank > 0 {
+            format!(", ранг {rank}")
+        } else {
+            String::new()
+        };
+        lines.push(format!(
+            "• {when} — {}: {}{rank_text}; кто: {}",
+            user_link(user),
+            action_label(&action),
+            user_link(actor)
+        ));
+    }
+    tg.send_rich(chat, &lines.join("\n"), None).await?;
+    Ok(())
+}
+
+/// !Кто назначил {ссылка}: источник последнего назначения ранга участнику.
+async fn show_assigned(
+    tg: &TgClient,
+    state: &AppState,
+    chat: i64,
+    target: i64,
+    name: Option<&str>,
+) -> Result<()> {
+    let row: Option<(i64, String, i64)> = sqlx::query_as(
+        "SELECT actor_id, action, rank FROM group_mod_log
+         WHERE chat_id = ? AND user_id = ? ORDER BY id DESC LIMIT 1",
+    )
+    .bind(chat)
+    .bind(target)
+    .fetch_optional(&state.db)
+    .await?;
+    let who = mention(target, name);
+    let text = match row {
+        Some((actor, action, rank)) if rank > 0 && matches!(action.as_str(), "set" | "up") => {
+            format!("{who} — ранг {rank}. Кто назначил: {}", user_link(actor))
+        }
+        Some((actor, action, rank)) => {
+            let rank_text = if rank > 0 {
+                format!(", ранг {rank}")
+            } else {
+                String::new()
+            };
+            format!(
+                "{who}: последнее действие — {}{rank_text}, кто: {}",
+                action_label(&action),
+                user_link(actor)
+            )
+        }
+        None => format!(
+            "{who}: данных о назначении ранга нет (ранг мог быть выдан до включения журнала)."
+        ),
+    };
+    tg.send_rich(chat, &text, None).await?;
     Ok(())
 }

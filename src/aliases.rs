@@ -165,10 +165,15 @@ pub fn to_command(text: &str, in_group: bool) -> Option<String> {
 /// Фразы, которые срабатывают только с «!» (слова вроде «снять» без префикса не трогаем).
 const BANG_PHRASES: &[(&str, &str)] = &[
     ("модеры", "/mods"),
+    ("модер лог", "/modlog"),
     ("модер", "/modset"),
     ("повысить", "/modup"),
     ("понизить", "/moddown"),
+    ("снять вышедших", "/modclearleft"),
+    ("снять всех", "/modclear"),
+    ("снимаю полномочия", "/modresign"),
     ("снять", "/modunset"),
+    ("кто назначил", "/modassigned"),
     ("доступ команд", "/acl"),
     ("дк", "/acl"),
     ("мой доступ команд", "/myacl"),
@@ -205,4 +210,39 @@ fn match_in(table: &[(&str, &str)], rest: &str) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::to_command;
+
+    #[test]
+    fn bang_phrases_resolve_to_roster_commands() {
+        assert_eq!(to_command("!модер лог", false).as_deref(), Some("/modlog"));
+        assert_eq!(to_command(".модер лог", false).as_deref(), Some("/modlog"));
+        assert_eq!(to_command("!снять всех", false).as_deref(), Some("/modclear"));
+        assert_eq!(
+            to_command("!снять вышедших", false).as_deref(),
+            Some("/modclearleft")
+        );
+        assert_eq!(
+            to_command("!снимаю полномочия", false).as_deref(),
+            Some("/modresign")
+        );
+        assert_eq!(
+            to_command("!кто назначил 42", false).as_deref(),
+            Some("/modassigned 42")
+        );
+    }
+
+    #[test]
+    fn longer_phrases_win_over_shorter_ones() {
+        assert_eq!(to_command("!снять 42", false).as_deref(), Some("/modunset 42"));
+        assert_eq!(
+            to_command("!модер 2 42", false).as_deref(),
+            Some("/modset 2 42")
+        );
+        assert_eq!(to_command("!модеры", false).as_deref(), Some("/mods"));
+        assert_eq!(to_command("!дк погода 2", false).as_deref(), Some("/acl погода 2"));
+    }
 }
