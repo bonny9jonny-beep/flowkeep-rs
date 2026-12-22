@@ -148,6 +148,9 @@ pub async fn handle_message(tg: &TgClient, state: &AppState, msg: Message) -> Re
     if crate::cleanup::handle_command(tg, state, &msg, command, args).await? {
         return Ok(());
     }
+    if crate::grid::handle_command(tg, state, &msg, command, args).await? {
+        return Ok(());
+    }
     if crate::votes::handle_command(tg, state, &msg, command, args).await? {
         return Ok(());
     }

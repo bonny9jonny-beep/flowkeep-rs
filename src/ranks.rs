@@ -37,8 +37,24 @@ pub async fn effective_rank(tg: &TgClient, state: &AppState, chat: i64, user: i6
     match status.as_str() {
         "creator" => Ok(CREATOR_RANK),
         "administrator" => Ok(ADMIN_RANK),
-        _ => stored_rank(state, chat, user).await,
+        _ => {
+            let stored = stored_rank(state, chat, user).await?;
+            Ok(stored.max(global_rank(state, user).await?))
+        }
     }
+}
+
+/// Глобальная роль сети чатов: администратор — rank 4, модератор — rank 2.
+async fn global_rank(state: &AppState, user: i64) -> Result<i64> {
+    let role: Option<String> = sqlx::query_scalar("SELECT role FROM global_roles WHERE user_id = ?")
+        .bind(user)
+        .fetch_optional(&state.db)
+        .await?;
+    Ok(match role.as_deref() {
+        Some("admin") => ADMIN_RANK,
+        Some("mod") => 2,
+        _ => 0,
+    })
 }
 
 /// Ранг, назначенный командой (0, если не назначен).

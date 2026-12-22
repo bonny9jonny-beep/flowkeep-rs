@@ -30,6 +30,7 @@ mod relations;
 mod casino;
 mod cleanup;
 mod extra_econ;
+mod grid;
 mod economy_more;
 mod ranks;
 mod ttt;
