@@ -32,6 +32,7 @@ mod cleanup;
 mod extra_econ;
 mod grid;
 mod utils;
+mod awards;
 mod economy_more;
 mod ranks;
 mod ttt;
