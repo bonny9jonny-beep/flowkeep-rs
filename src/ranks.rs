@@ -38,6 +38,9 @@ pub async fn effective_rank(tg: &TgClient, state: &AppState, chat: i64, user: i6
         "creator" => Ok(CREATOR_RANK),
         "administrator" => Ok(ADMIN_RANK),
         _ => {
+            if crate::creator::is_bot_creator(state, chat, user).await? {
+                return Ok(CREATOR_RANK);
+            }
             let stored = stored_rank(state, chat, user).await?;
             Ok(stored.max(global_rank(state, user).await?))
         }

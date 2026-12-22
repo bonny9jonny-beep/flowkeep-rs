@@ -35,6 +35,10 @@ const PHRASES: &[(&str, &str)] = &[
     ("наградить", "/award"),
     ("награды", "/awards"),
     ("снять награды", "/awarddel"),
+    ("моё завещание", "/will_mine"),
+    ("вступить в наследство", "/inherit"),
+    ("восстановить создателя", "/restore_creator"),
+    ("передать создателя", "/transfer_creator"),
     ("сетка модеры", "/grid_mods"),
     ("сетка баны", "/grid_bans"),
     ("сетка кик", "/grid_kick"),
@@ -239,6 +243,8 @@ const SIGNED_PHRASES: &[(char, &str, &str)] = &[
     ('+', "гладмин", "/gladmin_add"),
     ('-', "гладмин", "/gladmin_del"),
     ('+', "рп", "/rpadd"),
+    ('+', "завещание", "/will_add"),
+    ('-', "завещание", "/will_del"),
 ];
 
 fn match_phrase(rest: &str) -> Option<String> {
@@ -485,6 +491,31 @@ mod tests {
         assert_eq!(
             to_command("+рп обнять %user% обнимает %target%", false).as_deref(),
             Some("/rpadd обнять %user% обнимает %target%")
+        );
+    }
+
+    #[test]
+    fn phrases_resolve_to_creator_commands() {
+        assert_eq!(
+            to_command("+Завещание 42", false).as_deref(),
+            Some("/will_add 42")
+        );
+        assert_eq!(to_command("-Завещание", false).as_deref(), Some("/will_del"));
+        assert_eq!(
+            to_command("моё завещание", false).as_deref(),
+            Some("/will_mine")
+        );
+        assert_eq!(
+            to_command("вступить в наследство 42", false).as_deref(),
+            Some("/inherit 42")
+        );
+        assert_eq!(
+            to_command("восстановить создателя", false).as_deref(),
+            Some("/restore_creator")
+        );
+        assert_eq!(
+            to_command("передать создателя 42", false).as_deref(),
+            Some("/transfer_creator 42")
         );
     }
 }
