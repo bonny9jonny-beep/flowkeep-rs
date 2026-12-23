@@ -112,13 +112,8 @@ pub async fn handle_command(
         let (day, week, month, total) = user_totals(&state.db, chat, target.id, today).await?;
         let name = target.first_name.as_deref().unwrap_or("");
         let text = format!(
-            "{}{}{}{}{}{}",
-            crate::ui::card_title("📊", &format!("Статистика {}", mention(target.id, name))),
-            crate::ui::divider(),
-            crate::ui::stat_row("Сегодня", &day.to_string()),
-            crate::ui::stat_row("За 7 дней", &week.to_string()),
-            crate::ui::stat_row("За 30 дней", &month.to_string()),
-            crate::ui::stat_row("Всего", &total.to_string()),
+            "📊 Статистика {}\n\n• Сегодня: {day}\n• За 7 дней: {week}\n• За 30 дней: {month}\n• Всего: {total}",
+            mention(target.id, name)
         );
         tg.send_rich(chat, &text, None).await?;
         return Ok(true);
@@ -136,11 +131,7 @@ pub async fn handle_command(
             .await?;
         return Ok(true);
     }
-    let mut out = format!(
-        "{}{}",
-        crate::ui::card_title("🏆", &format!("Топ чата {title}")),
-        crate::ui::divider()
-    );
+    let mut out = format!("🏆 <b>Топ чата {title}</b>\n\n");
     for (i, (user, name, total)) in rows.iter().enumerate() {
         let place = match i {
             0 => "🥇".to_string(),
@@ -150,7 +141,7 @@ pub async fn handle_command(
         };
         out.push_str(&format!("{place} {} — {total}\n", mention(*user, name)));
     }
-    out.push_str(&crate::ui::card_footer("Периоды: !топ неделя, !топ месяц, !топ все"));
+    out.push_str("\n<i>Периоды: !топ неделя, !топ месяц, !топ все</i>");
     tg.send_rich(chat, out.trim_end(), None).await?;
     Ok(true)
 }
