@@ -72,6 +72,8 @@ pub async fn handle_command(
             .bind(now_secs())
             .execute(&state.db)
             .await?;
+            // Эффект: ролик игрового автомата перед вручением награды.
+            let _ = tg.send_dice(chat, "🎰").await;
             tg.send_rich(
                 chat,
                 &format!(

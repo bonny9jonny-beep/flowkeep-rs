@@ -34,6 +34,8 @@ mod grid;
 mod utils;
 mod awards;
 mod creator;
+mod ui;
+mod birthday;
 mod economy_more;
 mod ranks;
 mod ttt;
