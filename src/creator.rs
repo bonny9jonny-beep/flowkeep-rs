@@ -5,7 +5,7 @@
 use anyhow::Result;
 
 use crate::{
-    moderation::{self, mention, resolve_target},
+    moderation::{mention, resolve_target},
     telegram::{Message, TgClient},
     AppState,
 };
