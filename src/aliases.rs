@@ -39,6 +39,8 @@ const PHRASES: &[(&str, &str)] = &[
     ("вступить в наследство", "/inherit"),
     ("восстановить создателя", "/restore_creator"),
     ("передать создателя", "/transfer_creator"),
+    ("день рождения", "/birthday"),
+    ("днюха", "/birthday"),
     ("сетка модеры", "/grid_mods"),
     ("сетка баны", "/grid_bans"),
     ("сетка кик", "/grid_kick"),
@@ -517,5 +519,14 @@ mod tests {
             to_command("передать создателя 42", false).as_deref(),
             Some("/transfer_creator 42")
         );
+    }
+
+    #[test]
+    fn phrases_resolve_to_birthday_commands() {
+        assert_eq!(
+            to_command("день рождения 31.12", false).as_deref(),
+            Some("/birthday 31.12")
+        );
+        assert_eq!(to_command("днюха", false).as_deref(), Some("/birthday"));
     }
 }
