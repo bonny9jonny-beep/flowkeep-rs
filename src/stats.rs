@@ -3,7 +3,12 @@
 
 use anyhow::Result;
 
-use crate::{db::Db, telegram::{Message, TgClient}, AppState};
+use crate::{
+    db::Db,
+    telegram::{CallbackQuery, Message, TgClient},
+    AppState,
+};
+use serde_json::{json, Value};
 
 const MSK_OFFSET_SECS: i64 = 3 * 3600;
 const TOP_LIMIT: i64 = 10;
@@ -124,33 +129,89 @@ pub async fn handle_command(
         return Ok(true);
     }
 
-    let (title, from_day) = match args.trim().to_lowercase().as_str() {
+    let period = args.trim().to_lowercase();
+    let period = match period.as_str() {
+        "неделя" | "week" | "месяц" | "month" | "все" | "всё" | "всего" | "all" => period.as_str(),
+        _ => "today",
+    };
+    show_top(tg, state, chat, None, today, period).await?;
+    Ok(true)
+}
+
+/// Период топа: (название, от какого дня).
+fn period_params(period: &str, today: i64) -> (&'static str, i64) {
+    match period {
         "неделя" | "week" => ("за 7 дней", today - 6),
         "месяц" | "month" => ("за 30 дней", today - 29),
         "все" | "всё" | "всего" | "all" => ("за всё время", i64::MIN / 2),
         _ => ("за сегодня", today),
-    };
-    let rows = top_rows(&state.db, chat, from_day).await?;
-    if rows.is_empty() {
-        tg.send_message(chat, "Пока данных нет. Статистика считается с того момента, как бот появился в чате.", None)
-            .await?;
-        return Ok(true);
     }
+}
+
+/// Кнопки переключения периода топа.
+fn top_keyboard() -> Value {
+    let b = |text: &str, data: &str| json!({ "text": text, "callback_data": data });
+    json!({ "inline_keyboard": [
+        [ b("📅 Сегодня", "top:today"), b("📆 7 дней", "top:week") ],
+        [ b("🗓 30 дней", "top:month"), b("🌐 Всё время", "top:all") ],
+    ]})
+}
+
+/// Отобразить топ: новое сообщение (message_id = None) или редактирование существующего.
+async fn show_top(
+    tg: &TgClient,
+    state: &AppState,
+    chat: i64,
+    message_id: Option<i32>,
+    today: i64,
+    period: &str,
+) -> Result<()> {
+    let (title, from_day) = period_params(period, today);
+    let rows = top_rows(&state.db, chat, from_day).await?;
     let mut out = format!(
         "{}{}",
         crate::ui::card_title("🏆", &format!("Топ чата {title}")),
         crate::ui::divider()
     );
-    for (i, (user, name, total)) in rows.iter().enumerate() {
-        let place = match i {
-            0 => "🥇".to_string(),
-            1 => "🥈".to_string(),
-            2 => "🥉".to_string(),
-            n => format!("{}.", n + 1),
-        };
-        out.push_str(&format!("{place} {} — {total}\n", mention(*user, name)));
+    if rows.is_empty() {
+        out.push_str("Пока данных нет.");
+    } else {
+        for (i, (user, name, total)) in rows.iter().enumerate() {
+            let place = match i {
+                0 => "🥇".to_string(),
+                1 => "🥈".to_string(),
+                2 => "🥉".to_string(),
+                n => format!("{}.", n + 1),
+            };
+            out.push_str(&format!("{place} {} — {total}\n", mention(*user, name)));
+        }
     }
-    out.push_str(&crate::ui::card_footer("Периоды: !топ неделя, !топ месяц, !топ все"));
-    tg.send_rich(chat, out.trim_end(), None).await?;
-    Ok(true)
+    let markup = top_keyboard();
+    match message_id {
+        Some(mid) => tg.edit_rich(chat, mid, out.trim_end(), Some(markup)).await?,
+        None => {
+            tg.send_rich(chat, out.trim_end(), Some(markup)).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Кнопки периода топа: перестраивает сообщение по callback.
+pub async fn handle_callback(tg: &TgClient, state: &AppState, q: CallbackQuery) -> Result<()> {
+    let Some(data) = q.data.as_deref() else {
+        return Ok(());
+    };
+    let Some(period) = data.strip_prefix("top:") else {
+        return Ok(());
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let today = day_of(now);
+    if let Some(m) = q.message.as_ref() {
+        show_top(tg, state, m.chat.id, Some(m.message_id), today, period).await?;
+    }
+    tg.answer_callback(&q.id, "").await?;
+    Ok(())
 }

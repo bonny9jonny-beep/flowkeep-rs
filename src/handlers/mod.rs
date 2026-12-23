@@ -67,6 +67,12 @@ pub async fn dispatch(tg: &TgClient, state: &AppState, upd: Update) -> Result<()
         if data.starts_with("vt:") {
             return crate::votes::handle_callback(tg, state, cq).await;
         }
+        if data.starts_with("top:") {
+            return stats::handle_callback(tg, state, cq).await;
+        }
+        if data.starts_with("birthday:") {
+            return crate::birthday::handle_callback(tg, state, cq).await;
+        }
         if data.starts_with("ch:") || data.starts_with("tp:") || data.starts_with("cp:") {
             return group::handle_callback(tg, &state.group, cq).await;
         }
