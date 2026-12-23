@@ -311,12 +311,7 @@ pub async fn handle_command(
     match command {
         "/balance" => {
             let b = balance(&state.db, user).await?;
-            let text = format!(
-                "{}\n{}",
-                crate::ui::card_title("💰", "Баланс"),
-                crate::ui::stat_row("Сейчас", &format!("{b} 🍫"))
-            );
-            tg.send_rich(chat_id, &text, None).await?;
+            tg.send_message(chat_id, &format!("Ваш баланс: {b} 🍫"), None).await?;
         }
 
         "/daily" => {
