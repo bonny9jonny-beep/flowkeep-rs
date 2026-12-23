@@ -5,9 +5,10 @@ use chrono::Datelike;
 
 use crate::{
     moderation::{self, mention, resolve_target},
-    telegram::{Message, TgClient},
+    telegram::{CallbackQuery, Message, TgClient},
     ui, AppState,
 };
+use serde_json::{json, Value};
 
 /// Команды дня рождения. false — команда не из этого набора.
 pub async fn handle_command(
@@ -40,9 +41,12 @@ pub async fn handle_command(
                 d,
                 m
             ),
-            _ => "День рождения не указан. Установить: /birthday 31.12".to_string(),
+            _ => format!("{}\nДата не указана.", ui::card_title("🎂", "День рождения")),
         };
-        tg.send_rich(chat, &text, None).await?;
+        let markup = json!({ "inline_keyboard": [[
+            { "text": "✏️ Установить дату", "callback_data": "birthday:set" }
+        ]]});
+        tg.send_rich(chat, &text, Some(markup)).await?;
         return Ok(true);
     }
 
@@ -153,4 +157,87 @@ pub async fn notify_birthdays(tg: &TgClient, state: &AppState) -> Result<()> {
             .await?;
     }
     Ok(())
+}
+
+/// Кнопки дня рождения: установить дату выбором месяца и дня.
+pub async fn handle_callback(tg: &TgClient, state: &AppState, q: CallbackQuery) -> Result<()> {
+    let Some(data) = q.data.as_deref() else {
+        return Ok(());
+    };
+    let Some(m) = q.message.as_ref() else {
+        return Ok(());
+    };
+    let chat = m.chat.id;
+    if data == "birthday:set" {
+        let mut rows: Vec<Value> = Vec::new();
+        for chunk in (1..=12).collect::<Vec<i64>>().chunks(3) {
+            rows.push(
+                chunk
+                    .iter()
+                    .map(|month| {
+                        json!({ "text": format!("{month:02}"), "callback_data": format!("birthday:month:{month}") })
+                    })
+                    .collect(),
+            );
+        }
+        tg.edit_rich(chat, m.message_id, "🎂 Выберите месяц:", Some(json!({ "inline_keyboard": rows })))
+            .await?;
+    } else if let Some(rest) = data.strip_prefix("birthday:month:") {
+        let month: i64 = rest.parse().unwrap_or(0);
+        let mut rows: Vec<Value> = Vec::new();
+        for chunk in (1..=31).collect::<Vec<i64>>().chunks(5) {
+            rows.push(
+                chunk
+                    .iter()
+                    .map(|day| {
+                        json!({ "text": format!("{day:02}"), "callback_data": format!("birthday:day:{month}:{day}") })
+                    })
+                    .collect(),
+            );
+        }
+        tg.edit_rich(
+            chat,
+            m.message_id,
+            &format!("🎂 Месяц {month:02}. Выберите день:"),
+            Some(json!({ "inline_keyboard": rows })),
+        )
+        .await?;
+    } else if let Some(rest) = data.strip_prefix("birthday:day:") {
+        let mut parts = rest.split(':');
+        let month: i64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        let day: i64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        if day > 0 && month > 0 {
+            sqlx::query("UPDATE users SET birth_day = ?, birth_month = ? WHERE user_id = ?")
+                .bind(day)
+                .bind(month)
+                .bind(q.from.id)
+                .execute(&state.db)
+                .await?;
+            let text = format!(
+                "{}\n✅ Сохранено: {:02}.{:02}",
+                ui::card_title("🎂", "День рождения"),
+                day,
+                month
+            );
+            tg.edit_rich(chat, m.message_id, &text, None).await?;
+        }
+    } else {
+        return Ok(());
+    }
+    tg.answer_callback(&q.id, "").await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_date;
+
+    #[test]
+    fn parses_day_and_month() {
+        assert_eq!(parse_date("31.12"), Some((31, 12)));
+        assert_eq!(parse_date("1.1"), Some((1, 1)));
+        assert_eq!(parse_date("31.12.2009"), None);
+        assert_eq!(parse_date("32.13"), None);
+        assert_eq!(parse_date("привет"), None);
+    }
 }
