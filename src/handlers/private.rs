@@ -77,6 +77,9 @@ pub async fn handle(tg: &TgClient, state: &AppState, msg: Message) -> Result<()>
     if crate::utils::handle_command(tg, state, &msg, command, args).await? {
         return Ok(());
     }
+    if crate::birthday::handle_command(tg, state, &msg, command, args).await? {
+        return Ok(());
+    }
 
     match command {
         "/help" => menu::send_commands(tg, chat_id).await?,
